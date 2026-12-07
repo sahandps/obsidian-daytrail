@@ -1,0 +1,10 @@
+{
+  "id": "daytrail",
+  "name": "Daytrail",
+  "version": "0.1.0",
+  "minAppVersion": "1.4.0",
+  "description": "Quick timestamped jots, a to-do tray and a daily stream, stored as plain bullets in your daily notes.",
+  "author": "sahandps",
+  "authorUrl": "https://github.com/sahandps",
+  "isDesktopOnly": false
+}

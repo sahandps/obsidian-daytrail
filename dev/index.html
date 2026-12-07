@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Daytrail dev harness</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="../styles.css">
+<style>
+  /* Rough imitation of Obsidian's default theme variables and base element styles */
+  body, body.theme-light {
+    --background-primary: #ffffff; --background-primary-alt: #fafafa; --background-secondary: #f6f6f6;
+    --background-modifier-border: #e0e0e0; --background-modifier-hover: rgba(0,0,0,.06); --background-modifier-form-field: #fff;
+    --text-normal: #222222; --text-muted: #5c5c5c; --text-faint: #ababab; --text-accent: #705dcf;
+    --interactive-normal: #f2f3f5; --interactive-hover: #e9e9ec; --interactive-accent: #705dcf;
+    --font-interface: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', 'PingFang SC', sans-serif;
+    --font-monospace: 'SF Mono', ui-monospace, Menlo, Consolas, monospace;
+  }
+  body.theme-dark {
+    --background-primary: #1e1e1e; --background-primary-alt: #262626; --background-secondary: #262626;
+    --background-modifier-border: #363636; --background-modifier-hover: rgba(255,255,255,.08); --background-modifier-form-field: #1e1e1e;
+    --text-normal: #dadada; --text-muted: #b3b3b3; --text-faint: #666; --text-accent: #a88bfa;
+    --interactive-normal: #2a2a2a; --interactive-hover: #363636;
+  }
+  html, body { margin: 0; height: 100%; background: var(--background-primary); color: var(--text-normal); font-family: var(--font-interface); font-size: 15px; }
+  button { background: var(--interactive-normal); border: 0; box-shadow: inset 0 1px 0 rgba(255,255,255,.15), 0 1px 1px 0 rgba(0,0,0,.1); color: var(--text-normal); padding: 4px 12px; height: 30px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+  button:hover { background: var(--interactive-hover); }
+  input[type=text], textarea, select { background: var(--background-modifier-form-field); border: 1px solid var(--background-modifier-border); color: var(--text-normal); padding: 4px 8px; border-radius: 5px; font-family: inherit; font-size: 13px; }
+  input[type=text]:focus, textarea:focus { box-shadow: 0 0 0 2px rgba(112,93,207,.4); outline: none; }
+  h1 { font-size: 1.8em; margin: .67em 0; line-height: 1.2; }
+
+  #app { display: grid; grid-template-columns: 44px 1fr 360px; height: 100vh; }
+  #ribbon { background: var(--background-secondary); border-right: 1px solid var(--background-modifier-border); display: flex; flex-direction: column; align-items: center; padding-top: 10px; gap: 8px; }
+  #ribbon button { width: 30px; height: 30px; padding: 0; background: transparent; box-shadow: none; font-size: 15px; }
+  #main { display: flex; flex-direction: column; min-width: 0; border-right: 1px solid var(--background-modifier-border); }
+  #tabbar { height: 34px; background: var(--background-secondary); border-bottom: 1px solid var(--background-modifier-border); display: flex; align-items: center; padding: 0 14px; font-size: 12px; color: var(--text-muted); }
+  #pane { flex: 1; min-height: 0; position: relative; background: var(--background-primary); }
+  .view-content { height: 100%; overflow-y: auto; padding: 0; }
+  #side { background: var(--background-secondary); display: flex; flex-direction: column; min-width: 0; }
+  #side h4 { margin: 0; padding: 10px 14px 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--text-faint); }
+  #tools { padding: 8px 14px; display: flex; gap: 6px; flex-wrap: wrap; }
+  #tools button { height: 26px; font-size: 12px; padding: 0 9px; }
+  #filesel { margin: 0 14px 8px; width: calc(100% - 28px); }
+  #raw { flex: 1; margin: 0 14px 14px; padding: 10px; background: var(--background-primary); border: 1px solid var(--background-modifier-border); border-radius: 6px; overflow: auto; font: 12px/1.55 var(--font-monospace); white-space: pre; tab-size: 4; }
+  #cmds { padding: 0 14px 6px; font-size: 12px; color: var(--text-muted); }
+  #overlay { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: none; align-items: center; justify-content: center; z-index: 9000; }
+  #overlay.show { display: flex; }
+  #modal { background: var(--background-primary); border-radius: 10px; width: 560px; max-width: 92vw; max-height: 80vh; overflow: auto; padding: 18px 22px; box-shadow: 0 20px 60px rgba(0,0,0,.3); }
+  #modal h3 { margin: 0 0 10px; font-size: 14px; }
+  #modal pre { font: 12px/1.55 var(--font-monospace); white-space: pre-wrap; background: var(--background-secondary); padding: 10px; border-radius: 6px; }
+  #modal .hl { background: rgba(255, 220, 0, .35); display: block; }
+  #toasts { position: fixed; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 6px; z-index: 9500; }
+  .toast { background: #333; color: #fff; padding: 8px 12px; border-radius: 6px; font-size: 13px; }
+  /* settings */
+  .setting-item { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 12px 0; border-top: 1px solid var(--background-modifier-border); }
+  .setting-item:first-child, .setting-item-heading { border-top: 0; }
+  .setting-item-heading .setting-item-name { font-size: 16px; font-weight: 600; }
+  .setting-item-name { font-size: 14px; }
+  .setting-item-description { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+  .setting-item-control { display: flex; align-items: center; gap: 8px; flex: none; }
+  .checkbox-container { width: 40px; height: 22px; border-radius: 12px; background: var(--background-modifier-border); position: relative; cursor: pointer; }
+  .checkbox-container.is-enabled { background: #705dcf; }
+  .checkbox-container::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: left .12s; }
+  .checkbox-container.is-enabled::after { left: 21px; }
+  .checkbox-container input { display: none; }
+  .slider-val { width: 26px; text-align: right; font-size: 12px; color: var(--text-muted); }
+</style>
+</head>
+<body class="theme-light">
+<div id="app">
+  <div id="ribbon"></div>
+  <div id="main">
+    <div id="tabbar">Daytrail</div>
+    <div id="pane"></div>
+  </div>
+  <div id="side">
+    <h4>Dev harness</h4>
+    <div id="tools">
+      <button id="btn-settings">Plugin settings</button>
+      <button id="btn-dark">Dark / light</button>
+      <button id="btn-reset">Reset vault</button>
+    </div>
+    <div id="cmds"></div>
+    <h4>Daily note on disk (live)</h4>
+    <select id="filesel"></select>
+    <div id="raw"></div>
+  </div>
+</div>
+<div id="overlay"><div id="modal"></div></div>
+<div id="toasts"></div>
+
+<script src="obsidian-mock.js"></script>
+<script src="seed.js"></script>
+<script>
+(async () => {
+  const OB = window.__OBSIDIAN__;
+  const $ = (id) => document.getElementById(id);
+
+  OB.hooks.toast = (msg) => {
+    const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; $('toasts').append(t);
+    setTimeout(() => t.remove(), 3500);
+  };
+  const overlay = $('overlay'), modal = $('modal');
+  overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) overlay.classList.remove('show'); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') overlay.classList.remove('show'); });
+
+  // vault: restore or seed (reseed when the day changed so relative dates stay right)
+  const app = new OB.App();
+  const today = new Date();
+  const stamp = today.toDateString();
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem('dt-mock-vault') || 'null'); } catch (e) {}
+  if (!saved || localStorage.getItem('dt-mock-seed-day') !== stamp) {
+    saved = window.daytrailSeed(today);
+    localStorage.setItem('dt-mock-seed-day', stamp);
+    localStorage.removeItem('dt-mock-data');
+  }
+  app.vault.load(saved);
+  app.vault._persist();
+
+  OB.hooks.showNote = (file, line, link) => {
+    if (!file) {
+      modal.innerHTML = '';
+      const h = document.createElement('h3'); h.textContent = `Obsidian would open "${link}" (note does not exist yet, it would be created)`;
+      modal.append(h);
+    } else {
+      modal.innerHTML = '';
+      const h = document.createElement('h3'); h.textContent = `Obsidian would open ${file.path}` + (line != null ? ` at line ${line + 1}` : '');
+      const pre = document.createElement('pre');
+      const content = app.vault.data.get(file.path).content.split('\n');
+      content.forEach((l, i) => {
+        const span = document.createElement('span');
+        span.textContent = l + '\n';
+        if (i === line) span.className = 'hl';
+        pre.append(span);
+      });
+      modal.append(h, pre);
+    }
+    overlay.classList.add('show');
+  };
+
+  // load plugin
+  const code = await (await fetch('../main.js?t=' + Date.now())).text();
+  const module = { exports: {} };
+  new Function('require', 'module', 'exports', code + '\n//# sourceURL=main.js')(
+    (n) => { if (n === 'obsidian') return OB; throw new Error('unknown module ' + n); }, module, module.exports);
+  const PluginClass = module.exports.default || module.exports;
+  const plugin = new PluginClass(app, { id: 'daytrail' });
+  // The harness vault mirrors the user's setup: daily notes live in "Daily 日志"
+  const stored = await plugin.loadData();
+  if (!stored) await plugin.saveData({ folder: 'Daily 日志' });
+  await plugin.onload();
+  window.plugin = plugin; window.app = app;
+
+  // ribbon
+  (app.ribbon || []).forEach((r) => {
+    const b = document.createElement('button'); b.title = r.title; b.textContent = '✎'; b.onclick = r.cb; $('ribbon').append(b);
+  });
+  $('cmds').textContent = 'Commands: ' + app.commands.map((c) => c.name).join('  |  ');
+
+  await plugin.activateView();
+
+  // inspector
+  const sel = $('filesel'), raw = $('raw');
+  function fillFiles() {
+    const keep = sel.value;
+    sel.replaceChildren();
+    app.vault.getMarkdownFiles().filter((f) => f.path.startsWith('Daily')).sort((a, b) => b.path.localeCompare(a.path)).forEach((f) => {
+      const o = document.createElement('option'); o.value = f.path; o.textContent = f.path; sel.append(o);
+    });
+    if (keep) sel.value = keep;
+  }
+  function showRaw() { const r = app.vault.data.get(sel.value); raw.textContent = r ? r.content : ''; }
+  fillFiles(); showRaw();
+  sel.onchange = showRaw;
+  ['modify', 'create'].forEach((ev) => app.vault.on(ev, () => { fillFiles(); showRaw(); }));
+
+  $('btn-dark').onclick = () => document.body.classList.toggle('theme-dark');
+  $('btn-reset').onclick = () => {
+    ['dt-mock-vault', 'dt-mock-seed-day', 'dt-mock-data'].forEach((k) => localStorage.removeItem(k));
+    location.reload();
+  };
+  $('btn-settings').onclick = async () => {
+    const tab = app.settingTabs[0];
+    tab.display();
+    modal.replaceChildren(tab.containerEl);
+    overlay.classList.add('show');
+  };
+})();
+</script>
+</body>
+</html>
