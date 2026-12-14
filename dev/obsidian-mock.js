@@ -14,11 +14,15 @@
       this.stat = stat;
     }
   }
-  class TFolder extends TAbstractFile {}
+  class TFolder extends TAbstractFile { constructor(path) { super(path); this.children = []; } }
   OB.TAbstractFile = TAbstractFile; OB.TFile = TFile; OB.TFolder = TFolder;
 
   class Vault {
-    constructor() { this.data = new Map(); this.objs = new Map(); this.folders = new Map(); this.listeners = {}; }
+    constructor() {
+      this.data = new Map(); this.objs = new Map(); this.folders = new Map(); this.listeners = {};
+      this.root = new TFolder('');
+      this.folders.set('', this.root);
+    }
     _persist() {
       const o = {};
       this.data.forEach((v, k) => { o[k] = v; });
@@ -27,16 +31,30 @@
     _ensureFolders(path) {
       const parts = path.split('/'); parts.pop();
       let cur = '';
-      for (const p of parts) { cur = cur ? cur + '/' + p : p; if (!this.folders.has(cur)) this.folders.set(cur, new TFolder(cur)); }
+      let parent = this.root;
+      for (const p of parts) {
+        cur = cur ? cur + '/' + p : p;
+        let folder = this.folders.get(cur);
+        if (!folder) {
+          folder = new TFolder(cur);
+          this.folders.set(cur, folder);
+        }
+        if (!parent.children.includes(folder)) parent.children.push(folder);
+        parent = folder;
+      }
+      return parent;
     }
     load(obj) {
       Object.entries(obj).forEach(([path, v]) => {
         this.data.set(path, v);
-        this._ensureFolders(path);
-        this.objs.set(path, new TFile(path, { mtime: v.mtime, ctime: v.ctime, size: v.content.length }));
+        const parent = this._ensureFolders(path);
+        const file = new TFile(path, { mtime: v.mtime, ctime: v.ctime, size: v.content.length });
+        this.objs.set(path, file);
+        parent.children.push(file);
       });
     }
     getAbstractFileByPath(p) { return this.objs.get(p) || this.folders.get(p) || null; }
+    getRoot() { return this.root; }
     getMarkdownFiles() { return [...this.objs.values()].filter((f) => f.extension === 'md'); }
     getAllLoadedFiles() { return [...this.folders.values(), ...this.objs.values()]; }
     async read(f) { return this.data.get(f.path).content; }
@@ -51,14 +69,29 @@
       return next;
     }
     async create(path, content) {
-      this._ensureFolders(path);
+      const parent = this._ensureFolders(path);
       const now = Date.now();
       this.data.set(path, { content, mtime: now, ctime: now });
       const f = new TFile(path, { mtime: now, ctime: now, size: content.length });
-      this.objs.set(path, f); this._persist(); this._emit('create', f);
+      this.objs.set(path, f); parent.children.push(f); this._persist(); this._emit('create', f);
       return f;
     }
-    async createFolder(path) { this.folders.set(path, new TFolder(path)); this._ensureFolders(path + '/x'); }
+    async createFolder(path) {
+      const parts = path.split('/');
+      let cur = '';
+      let parent = this.root;
+      for (const part of parts) {
+        cur = cur ? cur + '/' + part : part;
+        let folder = this.folders.get(cur);
+        if (!folder) {
+          folder = new TFolder(cur);
+          this.folders.set(cur, folder);
+        }
+        if (!parent.children.includes(folder)) parent.children.push(folder);
+        parent = folder;
+      }
+      return parent;
+    }
     on(name, cb) { (this.listeners[name] = this.listeners[name] || []).push(cb); return { name, cb }; }
     offref(ref) { const l = this.listeners[ref.name] || []; const i = l.indexOf(ref.cb); if (i >= 0) l.splice(i, 1); }
     _emit(name, ...args) { (this.listeners[name] || []).slice().forEach((cb) => cb(...args)); }

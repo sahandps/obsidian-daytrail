@@ -26,7 +26,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const WEEKDAYS_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-const HIDDEN_TAGS = new Set(['reviewed', 'later']);
+const HIDDEN_TAGS = new Set(['reviewed', 'later', 'highlight']);
 
 /* ------------------------------------------------------------------ dates */
 
@@ -109,6 +109,7 @@ function dayLabel(date, today) {
 const ENTRY_RE = /^([-*+])\s+(?:\[([ xX])\]\s+)?(\d{1,2}:\d{2})\s+(.*)$/;
 const CHILD_RE = /^(\s+)([-*+])\s+(?:\[([ xX])\]\s+)?(.*)$/;
 const TAG_RE = /(?<=^|\s)#([^\s#.,;:!?()\[\]{}"']+)/gu;
+const WEB_URL_RE = /https?:\/\/[^\s<>()]+/i;
 
 function tagsOf(text) {
   const out = [];
@@ -144,6 +145,7 @@ function parseNote(text, date) {
       };
       cur.reviewed = hasTag(cur.text, 'reviewed');
       cur.later = hasTag(cur.text, 'later');
+      cur.highlighted = hasTag(cur.text, 'highlight');
       entries.push(cur);
       continue;
     }
@@ -248,11 +250,21 @@ class Store {
   }
   async scanAll() {
     const out = [];
-    for (const f of this.app.vault.getMarkdownFiles()) {
-      const d = this.dateOfPath(f.path);
-      if (!d) continue;
-      out.push({ date: d, key: dateKey(d), entries: await this.entriesOfFile(f, d) });
-    }
+    const folderPath = normalizePath(this.s.folder || '');
+    const folder = folderPath ? this.app.vault.getAbstractFileByPath(folderPath) : this.app.vault.getRoot();
+    if (!(folder instanceof TFolder)) return out;
+    const visit = async (dir, recursive) => {
+      for (const child of dir.children) {
+        if (child instanceof TFolder) {
+          if (recursive) await visit(child, true);
+          continue;
+        }
+        if (!(child instanceof TFile) || child.extension !== 'md') continue;
+        const d = this.dateOfPath(child.path);
+        if (d) out.push({ date: d, key: dateKey(d), entries: await this.entriesOfFile(child, d) });
+      }
+    };
+    await visit(folder, !!folderPath);
     out.sort((a, b) => b.key.localeCompare(a.key));
     return out;
   }
@@ -378,6 +390,7 @@ const ICONS = {
   ext: '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  star: '<path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3z"/>',
   x: '<path d="M18 6 6 18M6 6l12 12"/>',
   chev: '<path d="m6 9 6 6 6-6"/>',
   chevUp: '<path d="m18 15-6-6-6 6"/>',
@@ -441,30 +454,6 @@ function seg(options, active, onChange, cls) {
   return wrap;
 }
 
-function popover(anchor, build) {
-  document.querySelectorAll('.dt-pop').forEach((p) => p.remove());
-  const pop = h('div', 'dt-pop');
-  build(pop, () => close());
-  document.body.append(pop);
-  const r = anchor.getBoundingClientRect();
-  pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - pop.offsetWidth - 8)) + 'px';
-  let top = r.bottom + 6;
-  if (top + pop.offsetHeight > window.innerHeight - 8) top = Math.max(8, r.top - pop.offsetHeight - 6);
-  pop.style.top = top + 'px';
-  const onDown = (e) => { if (!pop.contains(e.target) && !anchor.contains(e.target)) close(); };
-  const onKey = (e) => { if (e.key === 'Escape') close(); };
-  function close() {
-    pop.remove();
-    document.removeEventListener('mousedown', onDown, true);
-    document.removeEventListener('keydown', onKey, true);
-  }
-  setTimeout(() => {
-    document.addEventListener('mousedown', onDown, true);
-    document.addEventListener('keydown', onKey, true);
-  });
-  return close;
-}
-
 /* ------------------------------------------------ [[link]] and #tag suggest */
 
 class SuggestPopup {
@@ -520,6 +509,8 @@ class SuggestPopup {
   }
   linkItems(q) {
     const files = this.plugin.app.vault.getMarkdownFiles();
+    const basenameCounts = new Map();
+    files.forEach((f) => basenameCounts.set(f.basename, (basenameCounts.get(f.basename) || 0) + 1));
     const ql = q.trim().toLowerCase();
     const words = ql.split(/\s+/).filter(Boolean);
     const scored = [];
@@ -545,6 +536,7 @@ class SuggestPopup {
     return scored.slice(0, 8).map(({ f }) => ({
       kind: 'link',
       file: f,
+      duplicate: basenameCounts.get(f.basename) > 1,
       label: f.basename,
       sub: f.path.includes('/') ? f.path.slice(0, f.path.lastIndexOf('/')) : '',
     }));
@@ -573,8 +565,7 @@ class SuggestPopup {
     let ins;
     let end = ctx.end;
     if (ctx.type === 'link') {
-      const dup = this.plugin.app.vault.getMarkdownFiles().filter((f) => f.basename === item.file.basename).length > 1;
-      ins = `[[${dup ? item.file.path.replace(/\.md$/, '') : item.label}]]`;
+      ins = `[[${item.duplicate ? item.file.path.replace(/\.md$/, '') : item.label}]]`;
       if (v.slice(end, end + 2) === ']]') end += 2;
     } else {
       ins = `#${item.label} `;
@@ -635,7 +626,7 @@ class DaytrailView extends ItemView {
     this.reviewFilter = 'todo';
     this.searchOpen = false;
     this.searchQuery = '';
-    this.draft = { text: '', task: false, tag: null };
+    this.draft = { text: '', task: false };
     this.editing = 0;
     this.pending = false;
     this.token = 0;
@@ -743,7 +734,6 @@ class DaytrailView extends ItemView {
   destroySuggests() {
     this.suggests.forEach((s) => s.destroy());
     this.suggests.clear();
-    document.querySelectorAll('.dt-pop').forEach((p) => p.remove());
   }
   attachSuggest(ta) {
     const sg = new SuggestPopup(this.plugin, ta);
@@ -803,7 +793,7 @@ class DaytrailView extends ItemView {
     top.append(head);
 
     const tabs = seg(
-      [{ id: 'today', label: 'Today' }, { id: 'review', label: 'Review' }, { id: 'overview', label: 'Overview' }],
+      [{ id: 'today', label: 'Today' }, { id: 'links', label: 'Links' }, { id: 'review', label: 'Review' }, { id: 'overview', label: 'Overview' }],
       this.tab,
       (id) => { this.closeSearch(true); this.setTab(id); },
       'dt-tabs'
@@ -847,8 +837,11 @@ class DaytrailView extends ItemView {
       this.buildComposer(body);
       this.buildTray(body, this.data.tasks);
       this.buildStream(body, this.data.days);
-    } else if (this.tab === 'review') this.buildReview(body);
-    else this.buildOverview(body);
+    } else if (this.tab === 'links') {
+      this.buildLinks(body);
+    } else if (this.tab === 'review') {
+      this.buildReview(body);
+    } else this.buildOverview(body);
 
     this.contentEl.scrollTop = scroll;
     if (this.reopenAdd) {
@@ -888,7 +881,7 @@ class DaytrailView extends ItemView {
 
     const card = h('div', 'dt-composer');
     const ta = h('textarea', 'dt-composer-input');
-    ta.placeholder = 'Write a line about whatever comes to mind';
+    ta.placeholder = 'What are you doing? Capture a moment, thought, or task';
     ta.rows = 2;
     ta.value = this.draft.text;
     this.composerTa = ta;
@@ -903,10 +896,6 @@ class DaytrailView extends ItemView {
     card.append(ta);
 
     const foot = h('div', 'dt-composer-foot');
-    const tagBtn = h('button', 'dt-pill dt-pill-sm' + (this.draft.tag ? ' is-on' : ''));
-    tagBtn.type = 'button';
-    tagBtn.append(h('span', 'dt-pill-glyph', '#'), document.createTextNode(this.draft.tag ? this.draft.tag : 'Tag'), icon('chev', 'dt-chev'));
-    tagBtn.addEventListener('click', () => this.openTagMenu(tagBtn));
     const todo = h('button', 'dt-pill dt-pill-sm' + (this.draft.task ? ' is-on' : ''));
     todo.type = 'button';
     todo.append(h('span', 'dt-pill-ring'), document.createTextNode('To do'));
@@ -915,7 +904,7 @@ class DaytrailView extends ItemView {
       todo.classList.toggle('is-on', this.draft.task);
       ta.focus();
     });
-    foot.append(tagBtn, todo, h('span', 'dt-spacer'));
+    foot.append(todo, h('span', 'dt-spacer'));
     const clock = h('span', 'dt-clock');
     clock.append(h('span', 'dt-clock-dot'));
     this.timeEl = h('span', 'dt-clock-time', hhmm(new Date()));
@@ -930,59 +919,16 @@ class DaytrailView extends ItemView {
     parent.append(sec);
   }
 
-  openTagMenu(anchor) {
-    const counts = this.app.metadataCache.getTags ? this.app.metadataCache.getTags() : {};
-    const all = Object.entries(counts)
-      .map(([t, n]) => ({ t: t.replace(/^#/, ''), n }))
-      .filter((x) => !HIDDEN_TAGS.has(x.t))
-      .sort((a, b) => b.n - a.n);
-    popover(anchor, (pop, close) => {
-      const input = h('input', 'dt-pop-input');
-      input.placeholder = 'Find or create a tag';
-      pop.append(input);
-      const list = h('div', 'dt-pop-list');
-      pop.append(list);
-      const pick = (t) => { this.draft.tag = t; close(); this.renderBody(); this.composerTa && this.composerTa.focus(); };
-      const draw = () => {
-        list.replaceChildren();
-        const q = input.value.trim().replace(/^#/, '').toLowerCase();
-        if (this.draft.tag) {
-          const none = h('div', 'dt-pop-item is-muted', 'No tag');
-          none.addEventListener('click', () => pick(null));
-          list.append(none);
-        }
-        const hits = all.filter((x) => x.t.toLowerCase().includes(q)).slice(0, 10);
-        hits.forEach((x) => {
-          const row = h('div', 'dt-pop-item' + (x.t === this.draft.tag ? ' is-on' : ''));
-          row.append(h('span', null, '#' + x.t), h('span', 'dt-pop-n', String(x.n)));
-          row.addEventListener('click', () => pick(x.t));
-          list.append(row);
-        });
-        if (q && !all.some((x) => x.t.toLowerCase() === q)) {
-          const row = h('div', 'dt-pop-item', `Create #${q}`);
-          row.addEventListener('click', () => pick(q.replace(/\s+/g, '-')));
-          list.append(row);
-        }
-      };
-      input.addEventListener('input', draw);
-      input.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' && input.value.trim()) pick(input.value.trim().replace(/^#/, '').replace(/\s+/g, '-'));
-      });
-      draw();
-      setTimeout(() => input.focus());
-    });
-  }
-
   async submitDraft() {
     const text = (this.composerTa ? this.composerTa.value : this.draft.text).trim();
     if (!text) return;
     try {
-      await this.store.addJot(text, { task: this.draft.task, tag: this.draft.tag });
+      await this.store.addJot(text, { task: this.draft.task });
     } catch (e) {
       new Notice('Daytrail: ' + e.message);
       return;
     }
-    this.draft = { text: '', task: this.draft.task, tag: null };
+    this.draft = { text: '', task: this.draft.task };
     this.focusAfter = true;
     await this.refresh();
   }
@@ -1044,9 +990,13 @@ class DaytrailView extends ItemView {
       await this.store.setTag([t], 'later', !t.later);
       this.refresh();
     });
+    const highlight = button('dt-act' + (t.highlighted ? ' is-highlighted' : ''), t.highlighted ? 'Remove highlight' : 'Highlight', icon('star'), async () => {
+      await this.store.setTag([t], 'highlight', !t.highlighted);
+      this.refresh();
+    });
     const del = button('dt-act', 'Delete', icon('x'));
     confirmClick(del, async () => { await this.store.deleteEntry(t); this.refresh(); });
-    acts.append(move, del);
+    acts.append(move, highlight, del);
     row.append(ring, text, logged, acts);
     return row;
   }
@@ -1104,6 +1054,7 @@ class DaytrailView extends ItemView {
     if (e.task) row.classList.add('is-task');
     if (e.task === 'done') row.classList.add('is-done');
     if (e.reviewed) row.classList.add('is-reviewed');
+    if (e.highlighted) row.classList.add('is-highlighted');
     row.append(h('div', 'dt-time', e.time));
 
     const mark = h('div', 'dt-mark');
@@ -1133,6 +1084,10 @@ class DaytrailView extends ItemView {
     this.makeEditable(text, e);
     const acts = h('div', 'dt-actions');
     acts.append(button('dt-act', 'Add sub jot', icon('plus'), () => this.addChildInput(main, e)));
+    acts.append(button('dt-act' + (e.highlighted ? ' is-highlighted' : ''), e.highlighted ? 'Remove highlight' : 'Highlight', icon('star'), async () => {
+      await this.store.setTag([e], 'highlight', !e.highlighted);
+      this.refresh();
+    }));
     const del = button('dt-act', 'Delete', icon('x'));
     confirmClick(del, async () => { await this.store.deleteEntry(e); this.refresh(); });
     acts.append(del);
@@ -1201,6 +1156,7 @@ class DaytrailView extends ItemView {
     ta.rows = 1;
     if (o.placeholder) ta.placeholder = o.placeholder;
     const prev = Array.from(host.childNodes);
+    host.classList.add('is-editing');
     host.replaceChildren(ta);
     const fit = () => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; };
     ta.addEventListener('input', fit);
@@ -1209,6 +1165,7 @@ class DaytrailView extends ItemView {
     const finish = async (save, viaEnter) => {
       if (done) return;
       done = true;
+      host.classList.remove('is-editing');
       sg.destroy();
       this.suggests.delete(sg);
       this.editing--;
@@ -1279,11 +1236,12 @@ class DaytrailView extends ItemView {
     const all = days.flatMap((d) => d.entries);
     const todo = all.filter((e) => !e.reviewed);
     const done = all.filter((e) => e.reviewed);
+    const highlights = all.filter((e) => e.highlighted);
     const sec = h('section', 'dt-sec');
     const head = this.sectionHead('Review', 'Go over what happened, then tick it off');
     head.append(h('span', 'dt-spacer'));
     head.append(seg(
-      [{ id: 'todo', label: 'To review', count: todo.length }, { id: 'done', label: 'Reviewed', count: done.length }],
+      [{ id: 'todo', label: 'To review', count: todo.length }, { id: 'done', label: 'Reviewed', count: done.length }, { id: 'highlights', label: 'Highlights', count: highlights.length }],
       this.reviewFilter,
       (id) => { this.reviewFilter = id; this.renderBody(); },
       'dt-seg-sm'
@@ -1298,9 +1256,9 @@ class DaytrailView extends ItemView {
       'dt-seg-sm'
     ));
     bar.append(h('span', 'dt-spacer'));
-    const list = this.reviewFilter === 'todo' ? todo : done;
+    const list = this.reviewFilter === 'todo' ? todo : this.reviewFilter === 'done' ? done : highlights;
     if (list.length) {
-      const on = this.reviewFilter === 'todo';
+      const on = this.reviewFilter === 'todo' || (this.reviewFilter === 'highlights' && list.some((e) => !e.reviewed));
       const all = button('dt-pill dt-pill-sm', null, null, async () => {
         await this.markMany(list, on);
       });
@@ -1311,18 +1269,23 @@ class DaytrailView extends ItemView {
 
     let shown = 0;
     days.forEach((day) => {
-      const entries = day.entries.filter((e) => (this.reviewFilter === 'todo' ? !e.reviewed : e.reviewed));
+      const entries = day.entries.filter((e) => (
+        this.reviewFilter === 'todo' ? !e.reviewed :
+        this.reviewFilter === 'done' ? e.reviewed : e.highlighted
+      ));
       if (!entries.length) return;
       shown++;
-      const on = this.reviewFilter === 'todo';
+      const on = this.reviewFilter === 'todo' || (this.reviewFilter === 'highlights' && entries.some((e) => !e.reviewed));
       const dayBtn = button('dt-link-btn', null, null, () => this.markMany(entries, on));
       dayBtn.textContent = on ? 'Mark day reviewed' : 'Unmark day';
       sec.append(this.buildDay(day, { review: true, entries, extra: dayBtn }));
     });
     if (!shown) {
       const empty = h('div', 'dt-empty');
-      empty.append(h('div', 'dt-empty-title', this.reviewFilter === 'todo' ? 'All caught up' : 'Nothing reviewed yet'));
-      empty.append(h('div', 'dt-empty-sub', this.reviewFilter === 'todo' ? 'Nothing left to review in this range.' : 'Tick entries in the To review list and they land here.'));
+      const title = this.reviewFilter === 'todo' ? 'All caught up' : this.reviewFilter === 'done' ? 'Nothing reviewed yet' : 'No highlights yet';
+      const sub = this.reviewFilter === 'todo' ? 'Nothing left to review in this range.' : this.reviewFilter === 'done' ? 'Tick entries in the To review list and they land here.' : 'Highlight important jots from Today or the stream to collect them here.';
+      empty.append(h('div', 'dt-empty-title', title));
+      empty.append(h('div', 'dt-empty-sub', sub));
       sec.append(empty);
     }
     parent.append(sec);
@@ -1333,6 +1296,32 @@ class DaytrailView extends ItemView {
     entries.forEach((e) => { if (!byDay.has(e.dateKey)) byDay.set(e.dateKey, []); byDay.get(e.dateKey).push(e); });
     for (const list of byDay.values()) await this.store.setTag(list, 'reviewed', on);
     this.refresh();
+  }
+
+  /* ------------------------------------------------------------- web links */
+
+  buildLinks(parent) {
+    const days = this.data.all
+      .map((day) => ({
+        ...day,
+        ago: Math.round((startOfDay(this.data.today) - startOfDay(day.date)) / 86400000),
+        entries: day.entries.filter((e) => WEB_URL_RE.test(e.text) || e.children.some((c) => WEB_URL_RE.test(c.text))),
+      }))
+      .filter((day) => day.entries.length);
+    const sec = h('section', 'dt-sec');
+    const total = days.reduce((n, day) => n + day.entries.length, 0);
+    sec.append(this.sectionHead('Links', `${total} jots with web links`));
+    if (!days.length) {
+      const empty = h('div', 'dt-empty');
+      empty.append(
+        h('div', 'dt-empty-title', 'No web links yet'),
+        h('div', 'dt-empty-sub', 'Add a URL such as https://example.com to any jot and it will appear here.')
+      );
+      sec.append(empty);
+    } else {
+      days.forEach((day) => sec.append(this.buildDay(day, { entries: day.entries })));
+    }
+    parent.append(sec);
   }
 
   /* ---- overview ---- */
@@ -1469,11 +1458,16 @@ class DaytrailSettingTab extends PluginSettingTab {
 
     new Setting(containerEl).setName('Daytrail').setHeading();
 
-    const folders = this.app.vault
-      .getAllLoadedFiles()
-      .filter((f) => f instanceof TFolder && f.path !== '/' && f.path !== '')
-      .map((f) => f.path)
-      .sort((a, b) => a.localeCompare(b));
+    const folders = [];
+    const visitFolders = (folder) => {
+      for (const child of folder.children) {
+        if (!(child instanceof TFolder)) continue;
+        folders.push(child.path);
+        visitFolders(child);
+      }
+    };
+    visitFolders(this.app.vault.getRoot());
+    folders.sort((a, b) => a.localeCompare(b));
     if (p.settings.folder && !folders.includes(p.settings.folder)) folders.unshift(p.settings.folder);
 
     new Setting(containerEl)

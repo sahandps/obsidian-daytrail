@@ -4,9 +4,11 @@ Quick timestamped jots, a to-do tray and a daily stream for Obsidian. Everything
 
 ## Features
 
-- Jot box with Enter to log, an optional tag and a To do toggle.
+- Jot box with Enter to log, inline `#tags`, and a To do toggle.
 - Type `[[` to search your vault and link a note while you write. Type `#` for tag suggestions.
 - Click any jot to edit it, add sub jots, or delete it.
+- Highlight important jots and find them in Review.
+- Links tab collects jots and sub jots containing web URLs.
 - To-do tray with Now and Later lists, checked off straight from the tray.
 - Stream of the last days, grouped by day and collapsible.
 - Review tab: tick entries as reviewed (single entry, whole day, or everything in range).
@@ -22,11 +24,15 @@ Quick timestamped jots, a to-do tray and a daily stream for Obsidian. Everything
 - [x] 10:15 A finished task
 ```
 
-The plugin writes two markers itself: `#reviewed` (Review tab) and `#later` (Later list in the tray).
+The plugin writes three markers itself: `#reviewed` (Review tab), `#later` (Later list in the tray), and `#highlight` (important jots).
 
 ## Setup
 
 Open Settings, then Daytrail, and pick the folder your Daily notes plugin uses. The date format must match the one used for your daily note file names. "Copy settings" reads both from the core Daily notes plugin.
+
+## File access
+
+Daytrail parses daily-note contents only from the folder configured above. When it creates a missing daily note, it may also read the template configured in Obsidian's core Daily notes plugin. The `[[` note suggester searches Markdown file names and paths across the vault so it can suggest link targets; it does not read those notes' contents.
 
 ## Manual install
 
