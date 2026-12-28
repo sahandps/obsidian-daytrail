@@ -5,12 +5,15 @@
  * Storage format (inside the daily note of each date, in the folder you pick):
  *   - 09:00 A jot                      -> jot
  *   - [ ] 09:00 A task                 -> open task   ([x] when done)
+ *   - [ ] A planned task #planned      -> open task with no time
  *   <tab>- a sub jot                   -> child of the jot above
- * Inline #tags and [[links]] are plain markdown. "#reviewed" and "#later" are
- * the two markers the plugin itself writes (Review tab and Now/Later tray).
+ * Inline #tags and [[links]] are plain markdown. "#reviewed", "#later",
+ * "#highlight" and "#planned" are the markers the plugin itself writes.
  */
 const obsidian = require('obsidian');
 const { Plugin, ItemView, PluginSettingTab, Setting, Notice, TFile, TFolder, normalizePath } = obsidian;
+const Platform = obsidian.Platform;
+const isMobile = () => !!(Platform && Platform.isMobile);
 
 const VIEW_TYPE = 'daytrail-view';
 const DEFAULT_SETTINGS = {
@@ -26,12 +29,17 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const WEEKDAYS_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-const HIDDEN_TAGS = new Set(['reviewed', 'later', 'highlight']);
+const HIDDEN_TAGS = new Set(['reviewed', 'later', 'highlight', 'planned']);
 
 /* ------------------------------------------------------------------ dates */
 
 const pad = (n) => String(n).padStart(2, '0');
 const dateKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+// "YYYY-MM-DD" -> local midnight. Never new Date(string): that parses as UTC.
+const parseKey = (s) => {
+  const [y, m, d] = s.split('-').map(Number);
+  return new Date(y, m - 1, d);
+};
 const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 const hhmm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -101,12 +109,15 @@ function parseDateByFormat(str, fmt) {
 function dayLabel(date, today) {
   const diff = Math.round((startOfDay(today) - startOfDay(date)) / 86400000);
   const md = `${MONTHS[date.getMonth()]} ${date.getDate()}`;
-  return (diff === 0 ? 'Today · ' : diff === 1 ? 'Yesterday · ' : '') + md;
+  const prefix = diff === 0 ? 'Today · ' : diff === 1 ? 'Yesterday · ' : diff === -1 ? 'Tomorrow · ' : '';
+  return prefix + md;
 }
 
 /* ---------------------------------------------------------------- parsing */
 
 const ENTRY_RE = /^([-*+])\s+(?:\[([ xX])\]\s+)?(\d{1,2}:\d{2})\s+(.*)$/;
+// Untimed top-level bullet. Only kept when it carries the #planned tag.
+const UNTIMED_RE = /^([-*+])\s+(?:\[([ xX])\]\s+)?(.*)$/;
 const CHILD_RE = /^(\s+)([-*+])\s+(?:\[([ xX])\]\s+)?(.*)$/;
 const TAG_RE = /(?<=^|\s)#([^\s#.,;:!?()\[\]{}"']+)/gu;
 const WEB_URL_RE = /https?:\/\/[^\s<>()]+/i;
@@ -127,8 +138,10 @@ function parseNote(text, date) {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     const m = ENTRY_RE.exec(line);
-    if (m) {
-      const [h, mi] = m[3].split(':');
+    const u = m ? null : UNTIMED_RE.exec(line);
+    if (m || (u && hasTag(u[3], 'planned'))) {
+      const check = m ? m[2] : u[2];
+      const tm = m ? m[3].split(':') : null;
       cur = {
         id: `${key}#${i}`,
         date,
@@ -136,11 +149,11 @@ function parseNote(text, date) {
         line: i,
         end: i + 1,
         raw: line,
-        bullet: m[1],
-        task: m[2] === undefined ? null : m[2] === ' ' ? 'open' : 'done',
-        timeRaw: m[3],
-        time: `${pad(+h)}:${mi}`,
-        text: m[4],
+        bullet: m ? m[1] : u[1],
+        task: check === undefined ? null : check === ' ' ? 'open' : 'done',
+        timeRaw: m ? m[3] : '',
+        time: tm ? `${pad(+tm[0])}:${tm[1]}` : '',
+        text: m ? m[4] : u[3],
         children: [],
       };
       cur.reviewed = hasTag(cur.text, 'reviewed');
@@ -164,7 +177,10 @@ function parseNote(text, date) {
 
 function entryLine(e, text, task = e.task) {
   const box = task ? `[${task === 'done' ? 'x' : ' '}] ` : '';
-  return `${e.bullet} ${box}${e.timeRaw} ${text}`;
+  const when = e.timeRaw ? `${e.timeRaw} ` : '';
+  // Without a time, #planned is what makes the line an entry, so an edit must not drop it.
+  if (!e.timeRaw && !hasTag(text, 'planned')) text += ' #planned';
+  return `${e.bullet} ${box}${when}${text}`;
 }
 
 function relocate(note, entry) {
@@ -307,13 +323,17 @@ class Store {
     return this.app.vault.create(path, await this.initialContent(date, path));
   }
 
-  async addJot(rawText, { task = false, tag = null, date = new Date() } = {}) {
+  // time: 'HH:MM' chosen by the user, or null/'' for none. Today with no time
+  // uses the current time; any other date with no time is written as #planned.
+  async addJot(rawText, { task = false, date = new Date(), time = null } = {}) {
     const parts = rawText.split(/\r?\n/).map((l) => l.trim());
     let first = parts.shift() || '';
     const rest = parts.filter(Boolean);
     if (!first) return;
-    if (tag && !hasTag(first, tag)) first += ` #${tag}`;
-    const out = [`- ${task ? '[ ] ' : ''}${hhmm(date)} ${first}`, ...rest.map((r) => `\t- ${r}`)];
+    const isToday = dateKey(date) === dateKey(new Date());
+    const stamp = time || (isToday ? hhmm(new Date()) : '');
+    if (!stamp && !hasTag(first, 'planned')) first += ' #planned';
+    const out = [`- ${task ? '[ ] ' : ''}${stamp ? stamp + ' ' : ''}${first}`, ...rest.map((r) => `\t- ${r}`)];
     const file = await this.ensureFile(date);
     await this.app.vault.process(file, (data) => insertLines(data, out, this.s.heading));
     this.invalidate(file.path);
@@ -343,9 +363,6 @@ class Store {
   setTask(entry, state) {
     return this.updateEntry(entry, (lines, hit) => { lines[hit.line] = entryLine(hit, hit.text, state); });
   }
-  deleteEntry(entry) {
-    return this.updateEntry(entry, (lines, hit) => { lines.splice(hit.line, hit.end - hit.line); });
-  }
   setTag(entries, tag, on) {
     return this.updateEntries(entries, (lines, hit) => {
       let t = hit.text;
@@ -368,11 +385,76 @@ class Store {
       lines[c.line] = `${c.indent}${c.bullet} ${c.check !== null ? `[${c.check}] ` : ''}${text}`;
     });
   }
-  deleteChild(entry, child) {
-    return this.updateEntry(entry, (lines, hit) => {
-      const c = hit.children.find((x) => x.line === child.line && x.text === child.text);
-      if (c) lines.splice(c.line, 1);
+
+  // Removes lines found by pick(hit) -> {index, count} and returns them for undo.
+  async cutLines(entry, pick) {
+    const file = this.getFile(entry.date);
+    if (!file) return null;
+    let removed = null;
+    await this.app.vault.process(file, (data) => {
+      const note = parseNote(data, entry.date);
+      const hit = relocate(note, entry);
+      const span = hit && pick(hit);
+      if (!span) return data;
+      removed = { file, index: span.index, lines: note.lines.splice(span.index, span.count) };
+      return note.lines.join(note.eol);
     });
+    this.invalidate(file.path);
+    return removed;
+  }
+  removeEntry(entry) {
+    return this.cutLines(entry, (hit) => ({ index: hit.line, count: hit.end - hit.line }));
+  }
+  removeChild(entry, child) {
+    return this.cutLines(entry, (hit) => {
+      const c = hit.children.find((x) => x.line === child.line && x.text === child.text);
+      return c ? { index: c.line, count: 1 } : null;
+    });
+  }
+  // Puts removed lines back at their original index (clamped to the file length).
+  async restoreLines(removed) {
+    await this.app.vault.process(removed.file, (data) => {
+      const eol = data.includes('\r\n') ? '\r\n' : '\n';
+      const arr = data.split(/\r?\n/);
+      arr.splice(Math.min(removed.index, arr.length), 0, ...removed.lines);
+      return arr.join(eol);
+    });
+    this.invalidate(removed.file.path);
+  }
+
+  // Moves an entry and its child lines to the note of another date.
+  // Writes the target first, then removes the source line.
+  async moveEntry(entry, target) {
+    if (dateKey(target) === entry.dateKey) return false;
+    const src = this.getFile(entry.date);
+    if (!src) return false;
+    const srcNote = parseNote(await this.app.vault.read(src), entry.date);
+    const hit = relocate(srcNote, entry);
+    if (!hit) {
+      new Notice('Daytrail: that jot changed on disk, refreshing.');
+      return false;
+    }
+    const block = srcNote.lines.slice(hit.line, hit.end);
+    const text = hasTag(hit.text, 'planned') ? hit.text : `${hit.text} #planned`;
+    const box = hit.task ? `[${hit.task === 'done' ? 'x' : ' '}] ` : '';
+    block[0] = `${hit.bullet} ${box}${text}`;
+
+    const dst = await this.ensureFile(target);
+    await this.app.vault.process(dst, (data) => insertLines(data, block, this.s.heading));
+
+    let cut = false;
+    await this.app.vault.process(src, (data) => {
+      const note = parseNote(data, entry.date);
+      const h2 = relocate(note, entry);
+      if (!h2) return data;
+      note.lines.splice(h2.line, h2.end - h2.line);
+      cut = true;
+      return note.lines.join(note.eol);
+    });
+    this.invalidate(src.path);
+    this.invalidate(dst.path);
+    if (!cut) new Notice('Daytrail: copied to the new date, but the original line was not found. Delete it by hand.');
+    return cut;
   }
 }
 
@@ -399,6 +481,7 @@ const ICONS = {
   enter: '<path d="M20 4v7a4 4 0 0 1-4 4H4"/><path d="m9 10-5 5 5 5"/>',
   later: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   now: '<path d="M5 12h14"/><path d="m13 6 6 6-6 6"/>',
+  more: '<circle cx="5" cy="12" r="1.8" fill="currentColor"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/><circle cx="19" cy="12" r="1.8" fill="currentColor"/>',
 };
 
 function svg(inner, attrs) {
@@ -430,17 +513,6 @@ function button(cls, title, child, onClick) {
   return b;
 }
 
-/* "sure?" two-step click for destructive buttons */
-function confirmClick(btn, fn) {
-  let armed = null;
-  btn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    if (armed) { clearTimeout(armed); armed = null; btn.classList.remove('is-armed'); fn(); return; }
-    btn.classList.add('is-armed');
-    armed = setTimeout(() => { armed = null; btn.classList.remove('is-armed'); }, 2500);
-  });
-}
-
 function seg(options, active, onChange, cls) {
   const wrap = h('div', 'dt-seg' + (cls ? ' ' + cls : ''));
   options.forEach((o) => {
@@ -468,11 +540,16 @@ class SuggestPopup {
     this.onKey = (e) => this.key(e);
     this.onBlur = () => this.close();
     this.onNav = (e) => { if (e.type === 'click' || ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) this.update(); };
+    this.onViewport = () => { if (this.el) this.position(); };
     ta.addEventListener('input', this.onInput);
     ta.addEventListener('keydown', this.onKey);
     ta.addEventListener('blur', this.onBlur);
     ta.addEventListener('click', this.onNav);
     ta.addEventListener('keyup', this.onNav);
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', this.onViewport);
+      window.visualViewport.addEventListener('scroll', this.onViewport);
+    }
   }
   isOpen() { return !!this.el; }
   destroy() {
@@ -482,6 +559,10 @@ class SuggestPopup {
     ta.removeEventListener('blur', this.onBlur);
     ta.removeEventListener('click', this.onNav);
     ta.removeEventListener('keyup', this.onNav);
+    if (window.visualViewport) {
+      window.visualViewport.removeEventListener('resize', this.onViewport);
+      window.visualViewport.removeEventListener('scroll', this.onViewport);
+    }
     this.close();
   }
   close() {
@@ -598,15 +679,29 @@ class SuggestPopup {
       });
       el.append(row);
     });
-    el.append(h('div', 'dt-suggest-foot', '↑↓ navigate   ↵ select   esc close'));
-    const r = this.ta.getBoundingClientRect();
-    el.style.left = Math.max(8, r.left) + 'px';
-    el.style.width = Math.min(Math.max(r.width, 300), 460) + 'px';
-    let top = r.bottom + 4;
-    if (top + el.offsetHeight > window.innerHeight - 8) top = Math.max(8, r.top - el.offsetHeight - 4);
-    el.style.top = top + 'px';
+    if (!isMobile()) el.append(h('div', 'dt-suggest-foot', '↑↓ navigate   ↵ select   esc close'));
+    this.position();
     const sel = el.querySelector('.is-sel');
     if (sel && sel.scrollIntoView) sel.scrollIntoView({ block: 'nearest' });
+  }
+  // Positions against the visual viewport so an on-screen keyboard does not hide it.
+  position() {
+    const el = this.el;
+    if (!el) return;
+    const r = this.ta.getBoundingClientRect();
+    const vv = window.visualViewport;
+    const vTop = vv ? vv.offsetTop : 0;
+    const vLeft = vv ? vv.offsetLeft : 0;
+    const vW = vv ? vv.width : window.innerWidth;
+    const vH = vv ? vv.height : window.innerHeight;
+    const width = Math.min(Math.max(r.width, 300), 460, Math.max(120, vW - 16));
+    const left = Math.max(vLeft + 8, Math.min(r.left, vLeft + vW - 8 - width));
+    el.style.width = width + 'px';
+    el.style.left = left + 'px';
+    const bottom = vTop + vH - 8;
+    let top = r.bottom + 4;
+    if (top + el.offsetHeight > bottom) top = Math.max(vTop + 8, r.top - el.offsetHeight - 4);
+    el.style.top = top + 'px';
   }
 }
 
@@ -626,11 +721,17 @@ class DaytrailView extends ItemView {
     this.reviewFilter = 'todo';
     this.searchOpen = false;
     this.searchQuery = '';
-    this.draft = { text: '', task: false };
+    this.draft = { text: '', task: false, date: null, time: '' };
+    this.composerTime = null;
+    this.jumpDate = null;
+    this.streamCount = null;
     this.editing = 0;
     this.pending = false;
     this.token = 0;
     this.suggests = new Set();
+    this.menu = null;
+    this.undoBar = null;
+    this.undoTimer = null;
     this.reopenAdd = null;
     this.lastDay = dateKey(new Date());
     this.headerKey = null;
@@ -654,6 +755,8 @@ class DaytrailView extends ItemView {
   }
   async onClose() {
     clearTimeout(this._t);
+    this.closeMenu();
+    this.hideUndo();
     this.destroySuggests();
   }
 
@@ -711,14 +814,30 @@ class DaytrailView extends ItemView {
       return { date: d, key: dateKey(d), ago: i, entries: await st.entriesFor(d) };
     };
     if (this.tab === 'today') {
+      const count = this.streamCount || s.streamDays;
       out.days = [];
-      for (let i = 0; i < s.streamDays; i++) out.days.push(await dayAt(i));
+      for (let i = 0; i < count; i++) out.days.push(await dayAt(i));
+      // Open tasks from today or earlier (no cutoff) feed the tray; later entries feed Upcoming.
+      const todayKey = dateKey(today);
       out.tasks = [];
-      for (let i = 0; i < s.taskDays; i++) {
-        const entries = i < out.days.length ? out.days[i].entries : (await dayAt(i)).entries;
-        entries.forEach((e) => { if (e.task === 'open') out.tasks.push(e); });
+      out.upcoming = [];
+      for (const d of await st.scanAll()) {
+        for (const e of d.entries) {
+          if (d.key <= todayKey) { if (e.task === 'open') out.tasks.push(e); }
+          else if (e.task !== 'done') out.upcoming.push(e);
+        }
       }
       out.tasks.sort((a, b) => b.dateKey.localeCompare(a.dateKey) || b.time.localeCompare(a.time));
+      out.upcoming.sort((a, b) => a.dateKey.localeCompare(b.dateKey) || (a.time || '99:99').localeCompare(b.time || '99:99'));
+      if (this.jumpDate) {
+        const d = parseKey(this.jumpDate);
+        out.jump = {
+          date: d,
+          key: dateKey(d),
+          ago: Math.round((startOfDay(today) - startOfDay(d)) / 86400000),
+          entries: await st.entriesFor(d),
+        };
+      }
     } else if (this.tab === 'review') {
       const offsets = this.reviewRange === '1' ? [1] : Array.from({ length: +this.reviewRange }, (_, i) => i);
       out.days = [];
@@ -820,10 +939,12 @@ class DaytrailView extends ItemView {
     const scroll = this.contentEl.scrollTop;
     const hadFocus = this.composerTa && document.activeElement === this.composerTa;
     const sel = hadFocus ? [this.composerTa.selectionStart, this.composerTa.selectionEnd] : null;
+    this.closeMenu();
     this.destroySuggests();
     body.replaceChildren();
     this.entryIndex = new Map();
     this.composerTa = null;
+    this.composerTime = null;
 
     if (this.data.error) {
       body.append(h('div', 'dt-empty', 'Daytrail could not read your notes: ' + this.data.error.message));
@@ -835,7 +956,7 @@ class DaytrailView extends ItemView {
     }
     if (this.tab === 'today') {
       this.buildComposer(body);
-      this.buildTray(body, this.data.tasks);
+      this.buildTray(body, this.data.tasks, this.data.upcoming);
       this.buildStream(body, this.data.days);
     } else if (this.tab === 'links') {
       this.buildLinks(body);
@@ -875,7 +996,8 @@ class DaytrailView extends ItemView {
     const head = this.sectionHead('Jot it down', 'Write it down first, sort it later');
     head.append(h('span', 'dt-spacer'));
     const hint = h('span', 'dt-hint');
-    hint.append(icon('enter'), document.createTextNode(' Enter to log'));
+    if (isMobile()) hint.textContent = 'Each new line is a sub jot';
+    else hint.append(icon('enter'), document.createTextNode(' Enter to log'));
     head.append(hint);
     sec.append(head);
 
@@ -888,7 +1010,8 @@ class DaytrailView extends ItemView {
     this.attachSuggest(ta);
     ta.addEventListener('input', () => { this.draft.text = ta.value; });
     ta.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      // On phones Enter adds a line (a sub jot); the Log button sends it.
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !isMobile()) {
         e.preventDefault();
         this.submitDraft();
       }
@@ -904,7 +1027,7 @@ class DaytrailView extends ItemView {
       todo.classList.toggle('is-on', this.draft.task);
       ta.focus();
     });
-    foot.append(todo, h('span', 'dt-spacer'));
+    foot.append(todo, this.buildDateRow(), h('span', 'dt-spacer'));
     const clock = h('span', 'dt-clock');
     clock.append(h('span', 'dt-clock-dot'));
     this.timeEl = h('span', 'dt-clock-time', hhmm(new Date()));
@@ -919,25 +1042,76 @@ class DaytrailView extends ItemView {
     parent.append(sec);
   }
 
+  // Date chips, a native date input and (for other days) an optional time.
+  buildDateRow() {
+    const today = new Date();
+    const todayKey = dateKey(today);
+    const tomorrowKey = dateKey(addDays(today, 1));
+    const cur = this.draft.date || todayKey;
+    const row = h('div', 'dt-date-row');
+    const chips = [];
+    const dateIn = h('input', 'dt-date-input');
+    const timeIn = h('input', 'dt-time-input');
+    const sync = () => {
+      const key = this.draft.date || todayKey;
+      chips.forEach(([c, k]) => c.classList.toggle('is-on', k === key));
+      if (dateIn.value !== key) dateIn.value = key;
+      timeIn.hidden = !this.draft.date;
+    };
+    const set = (key) => { this.draft.date = key === todayKey ? null : key; sync(); };
+    const chip = (label, key) => {
+      const c = h('button', 'dt-pill dt-pill-sm', label);
+      c.type = 'button';
+      c.addEventListener('click', () => set(key));
+      chips.push([c, key]);
+      return c;
+    };
+    row.append(chip('Today', todayKey), chip('Tomorrow', tomorrowKey));
+    dateIn.type = 'date';
+    dateIn.title = 'Log for another date';
+    dateIn.addEventListener('change', () => { if (dateIn.value) set(dateIn.value); });
+    timeIn.type = 'time';
+    timeIn.value = this.draft.time || '';
+    timeIn.title = 'Optional time';
+    timeIn.addEventListener('change', () => { this.draft.time = timeIn.value; });
+    this.composerTime = timeIn;
+    row.append(dateIn, timeIn);
+    sync();
+    return row;
+  }
+
   async submitDraft() {
     const text = (this.composerTa ? this.composerTa.value : this.draft.text).trim();
     if (!text) return;
+    const dated = !!this.draft.date;
+    const time = dated && this.composerTime ? this.composerTime.value : '';
     try {
-      await this.store.addJot(text, { task: this.draft.task });
+      await this.store.addJot(text, {
+        task: this.draft.task,
+        date: dated ? parseKey(this.draft.date) : new Date(),
+        time: time || null,
+      });
     } catch (e) {
       new Notice('Daytrail: ' + e.message);
       return;
     }
-    this.draft = { text: '', task: this.draft.task };
+    this.draft = { text: '', task: this.draft.task, date: null, time: '' };
+    this.composerTime = null;
     this.focusAfter = true;
     await this.refresh();
   }
 
   /* ---- to-do tray ---- */
 
-  buildTray(parent, tasks) {
+  buildTray(parent, tasks, upcoming) {
     const now = tasks.filter((t) => !t.later);
     const later = tasks.filter((t) => t.later);
+    const lists = { now, later, upcoming };
+    const empty = {
+      now: 'Nothing on your plate right now.',
+      later: 'Nothing parked for later.',
+      upcoming: 'Nothing scheduled after today.',
+    };
     const sec = h('section', 'dt-sec dt-sec-tray');
     const head = h('div', 'dt-sec-head');
     const toggle = h('button', 'dt-sec-toggle');
@@ -946,20 +1120,23 @@ class DaytrailView extends ItemView {
     toggle.addEventListener('click', () => { this.trayCollapsed = !this.trayCollapsed; this.renderBody(); });
     head.append(toggle, h('span', 'dt-sec-count', String(tasks.length)), h('span', 'dt-sec-sub', 'Yet to happen'), h('span', 'dt-spacer'));
     head.append(seg(
-      [{ id: 'now', label: 'Now', count: now.length }, { id: 'later', label: 'Later', count: later.length }],
+      [
+        { id: 'now', label: 'Now', count: now.length },
+        { id: 'later', label: 'Later', count: later.length },
+        { id: 'upcoming', label: 'Upcoming', count: upcoming.length },
+      ],
       this.trayTab,
       (id) => { this.trayTab = id; this.trayExpanded = false; this.renderBody(); },
       'dt-seg-sm'
     ));
     sec.append(head);
     if (!this.trayCollapsed) {
-      const list = this.trayTab === 'now' ? now : later;
+      const list = lists[this.trayTab] || now;
       const card = h('div', 'dt-tray');
-      if (!list.length) {
-        card.append(h('div', 'dt-tray-empty', this.trayTab === 'now' ? 'Nothing on your plate right now.' : 'Nothing parked for later.'));
-      }
+      if (!list.length) card.append(h('div', 'dt-tray-empty', empty[this.trayTab] || empty.now));
       const limit = this.trayExpanded ? list.length : 3;
-      list.slice(0, limit).forEach((t) => card.append(this.buildTask(t)));
+      const upcomingTab = this.trayTab === 'upcoming';
+      list.slice(0, limit).forEach((t) => card.append(this.buildTask(t, { upcoming: upcomingTab })));
       if (list.length > 3) {
         const more = h('button', 'dt-more');
         more.type = 'button';
@@ -972,33 +1149,216 @@ class DaytrailView extends ItemView {
     parent.append(sec);
   }
 
-  buildTask(t) {
+  isOverdue(t) {
+    if (t.task !== 'open') return false;
+    const age = Math.round((startOfDay(this.data.today) - startOfDay(t.date)) / 86400000);
+    return age > this.settings.taskDays;
+  }
+
+  buildTask(t, opts = {}) {
     const row = h('div', 'dt-task');
-    const ring = button('dt-ring', 'Mark done', icon('check'), async () => {
-      row.classList.add('is-done');
-      ring.classList.add('is-on');
-      await new Promise((r) => setTimeout(r, 280));
-      await this.store.setTask(t, 'done');
-      this.refresh();
-    });
+    if (t.task) {
+      const ring = button('dt-ring', 'Mark done', icon('check'), async () => {
+        row.classList.add('is-done');
+        ring.classList.add('is-on');
+        await new Promise((r) => setTimeout(r, 280));
+        await this.store.setTask(t, 'done');
+        this.refresh();
+      });
+      row.append(ring);
+    } else {
+      row.append(h('span', 'dt-dot'));
+    }
+    const body = h('div', 'dt-task-body');
     const text = h('span', 'dt-text');
     this.renderRich(text, t.text);
     this.makeEditable(text, t);
-    const logged = h('span', 'dt-logged', `(logged ${t.dateKey.slice(5)})`);
-    const acts = h('span', 'dt-actions');
-    const move = button('dt-act', t.later ? 'Move to Now' : 'Move to Later', icon(t.later ? 'now' : 'later'), async () => {
-      await this.store.setTag([t], 'later', !t.later);
-      this.refresh();
-    });
-    const highlight = button('dt-act' + (t.highlighted ? ' is-highlighted' : ''), t.highlighted ? 'Remove highlight' : 'Highlight', icon('star'), async () => {
-      await this.store.setTag([t], 'highlight', !t.highlighted);
-      this.refresh();
-    });
-    const del = button('dt-act', 'Delete', icon('x'));
-    confirmClick(del, async () => { await this.store.deleteEntry(t); this.refresh(); });
-    acts.append(move, highlight, del);
-    row.append(ring, text, logged, acts);
+    const meta = h('div', 'dt-task-meta');
+    const when = opts.upcoming
+      ? dayLabel(t.date, this.data.today) + (t.time ? ' · ' + t.time : '')
+      : `(logged ${t.dateKey.slice(5)})`;
+    meta.append(h('span', 'dt-logged', when));
+    if (!opts.upcoming && this.isOverdue(t)) meta.append(h('span', 'dt-overdue', 'overdue'));
+    body.append(text, meta);
+    row.append(body, this.moreMenu(row, this.entryActions(t, { row })));
     return row;
+  }
+
+  /* ---- one actions menu per row ---- */
+
+  // Items for an entry or task. Every item acts on the entry itself.
+  entryActions(e, { row, stream = false }) {
+    const today = startOfDay(new Date());
+    const items = [];
+    if (stream) {
+      items.push({ label: 'Add sub jot', run: () => {
+        const main = row.querySelector('.dt-main');
+        if (main) this.addChildInput(main, e);
+      } });
+    }
+    items.push({
+      label: e.highlighted ? 'Remove highlight' : 'Highlight',
+      run: async () => { await this.store.setTag([e], 'highlight', !e.highlighted); this.refresh(); },
+    });
+    if (e.task === 'open') {
+      items.push({
+        label: e.later ? 'Move to Now' : 'Move to Later',
+        run: async () => { await this.store.setTag([e], 'later', !e.later); this.refresh(); },
+      });
+    }
+    if (e.dateKey !== dateKey(today)) items.push({ label: 'Move to today', run: () => this.moveTo(e, today) });
+    if (e.dateKey !== dateKey(addDays(today, 1))) items.push({ label: 'Move to tomorrow', run: () => this.moveTo(e, addDays(today, 1)) });
+    items.push({ label: 'Pick a date', pick: (d) => this.moveTo(e, d) });
+    items.push({ label: 'Delete', danger: true, run: () => this.deleteWithUndo(e) });
+    return items;
+  }
+
+  moreMenu(row, items) {
+    const btn = button('dt-act dt-more-btn', 'Actions', icon('more'));
+    btn.setAttribute('aria-haspopup', 'menu');
+    btn.setAttribute('aria-expanded', 'false');
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      if (this.menu && this.menu.btn === btn) { this.menu.close(); return; }
+      this.openMenu(row, btn, items);
+    });
+    return btn;
+  }
+
+  openMenu(row, btn, items) {
+    this.closeMenu();
+    const menu = h('div', 'dt-menu');
+    menu.setAttribute('role', 'menu');
+    const dateIn = h('input', 'dt-date-input dt-menu-date');
+    dateIn.type = 'date';
+    dateIn.hidden = true;
+    dateIn.addEventListener('click', (ev) => ev.stopPropagation());
+    const api = { btn, close: null };
+    const onDown = (e) => { if (!row.contains(e.target)) api.close(); };
+    const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); api.close(); } };
+    api.close = () => {
+      if (this.menu === api) this.menu = null;
+      menu.remove();
+      btn.classList.remove('is-open');
+      btn.setAttribute('aria-expanded', 'false');
+      document.removeEventListener('mousedown', onDown, true);
+      document.removeEventListener('keydown', onKey, true);
+    };
+    let pick = null;
+    const run = (fn) => { Promise.resolve(fn()).catch((err) => new Notice('Daytrail: ' + err.message)); };
+    items.forEach((it) => {
+      const b = h('button', 'dt-menu-item' + (it.danger ? ' is-danger' : ''), it.label);
+      b.type = 'button';
+      b.setAttribute('role', 'menuitem');
+      if (it.pick) {
+        pick = it.pick;
+        b.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          dateIn.hidden = false;
+          dateIn.focus();
+          try { if (dateIn.showPicker) dateIn.showPicker(); } catch (e) { /* not supported here */ }
+        });
+      } else {
+        b.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          api.close();
+          run(it.run);
+        });
+      }
+      menu.append(b);
+    });
+    const go = h('button', 'dt-menu-item', 'Move to this date');
+    go.type = 'button';
+    go.hidden = true;
+    dateIn.addEventListener('change', () => { go.hidden = !dateIn.value; });
+    go.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      if (!dateIn.value || !pick) return;
+      const d = parseKey(dateIn.value);
+      api.close();
+      run(() => pick(d));
+    });
+    menu.append(dateIn, go);
+    row.append(menu);
+    btn.classList.add('is-open');
+    btn.setAttribute('aria-expanded', 'true');
+    this.menu = api;
+    document.addEventListener('mousedown', onDown, true);
+    document.addEventListener('keydown', onKey, true);
+  }
+
+  closeMenu() {
+    if (this.menu) this.menu.close();
+  }
+
+  async moveTo(e, date) {
+    try {
+      await this.store.moveEntry(e, date);
+    } catch (err) {
+      new Notice('Daytrail: ' + err.message);
+    }
+    this.refresh();
+  }
+
+  /* ---- delete with undo ---- */
+
+  async deleteWithUndo(e) {
+    let removed = null;
+    try {
+      removed = await this.store.removeEntry(e);
+    } catch (err) {
+      new Notice('Daytrail: ' + err.message);
+      return this.refresh();
+    }
+    if (!removed) {
+      new Notice('Daytrail: that jot changed on disk, refreshing.');
+      return this.refresh();
+    }
+    this.refresh();
+    this.showUndo('Entry deleted', removed);
+  }
+
+  async deleteChildWithUndo(e, c) {
+    let removed = null;
+    try {
+      removed = await this.store.removeChild(e, c);
+    } catch (err) {
+      new Notice('Daytrail: ' + err.message);
+      return this.refresh();
+    }
+    if (!removed) {
+      new Notice('Daytrail: that sub jot changed on disk, refreshing.');
+      return this.refresh();
+    }
+    this.refresh();
+    this.showUndo('Sub jot deleted', removed);
+  }
+
+  showUndo(message, removed) {
+    this.hideUndo();
+    const bar = h('div', 'dt-undo');
+    bar.append(h('span', 'dt-undo-text', message));
+    const btn = button('dt-undo-btn', null, null, async () => {
+      this.hideUndo();
+      try {
+        await this.store.restoreLines(removed);
+      } catch (err) {
+        new Notice('Daytrail: ' + err.message);
+      }
+      this.refresh();
+    });
+    btn.textContent = 'Undo';
+    bar.append(btn);
+    this.contentEl.append(bar);
+    this.undoBar = bar;
+    this.undoTimer = setTimeout(() => this.hideUndo(), 6000);
+  }
+
+  hideUndo() {
+    clearTimeout(this.undoTimer);
+    this.undoTimer = null;
+    if (this.undoBar) this.undoBar.remove();
+    this.undoBar = null;
   }
 
   /* ---- stream ---- */
@@ -1007,18 +1367,46 @@ class DaytrailView extends ItemView {
     const total = days.reduce((n, d) => n + d.entries.length, 0);
     const sec = h('section', 'dt-sec dt-sec-stream');
     const head = this.sectionHead('Stream', 'What happened');
-    head.append(h('span', 'dt-rule'), h('span', 'dt-sec-meta', `${total} ${total === 1 ? 'entry' : 'entries'} · ${days.length} days`));
+    head.append(h('span', 'dt-rule'));
+
+    const jump = h('input', 'dt-date-input dt-jump');
+    jump.type = 'date';
+    jump.value = this.jumpDate || '';
+    jump.title = 'Show one day';
+    jump.addEventListener('change', () => {
+      this.jumpDate = jump.value || null;
+      this.refresh();
+    });
+    head.append(jump);
+    if (this.jumpDate) {
+      const clear = h('button', 'dt-link-btn', 'Clear');
+      clear.type = 'button';
+      clear.addEventListener('click', () => { this.jumpDate = null; this.refresh(); });
+      head.append(clear);
+    }
+    head.append(h('span', 'dt-sec-meta', `${total} ${total === 1 ? 'entry' : 'entries'} · ${days.length} days`));
     sec.append(head);
+
+    if (this.data.jump) sec.append(this.buildDay(this.data.jump, { stream: true, open: true }));
     days.forEach((day) => {
       if (day.ago > 0 && !day.entries.length) return;
-      sec.append(this.buildDay(day, {}));
+      sec.append(this.buildDay(day, { stream: true }));
     });
+
+    const more = h('button', 'dt-more');
+    more.type = 'button';
+    more.append(document.createTextNode('Load older days'), icon('chev'));
+    more.addEventListener('click', () => {
+      this.streamCount = (this.streamCount || this.settings.streamDays) + 7;
+      this.refresh();
+    });
+    sec.append(more);
     parent.append(sec);
   }
 
   buildDay(day, opts) {
     const wrap = h('div', 'dt-day');
-    const open = this.isExpanded(day);
+    const open = opts.open || this.isExpanded(day);
     const head = h('div', 'dt-day-head');
     const toggle = h('button', 'dt-day-toggle');
     toggle.type = 'button';
@@ -1055,7 +1443,7 @@ class DaytrailView extends ItemView {
     if (e.task === 'done') row.classList.add('is-done');
     if (e.reviewed) row.classList.add('is-reviewed');
     if (e.highlighted) row.classList.add('is-highlighted');
-    row.append(h('div', 'dt-time', e.time));
+    row.append(h('div', 'dt-time', e.time || '--:--'));
 
     const mark = h('div', 'dt-mark');
     if (opts.review) {
@@ -1082,16 +1470,7 @@ class DaytrailView extends ItemView {
     const text = h('div', 'dt-text');
     this.renderRich(text, e.text);
     this.makeEditable(text, e);
-    const acts = h('div', 'dt-actions');
-    acts.append(button('dt-act', 'Add sub jot', icon('plus'), () => this.addChildInput(main, e)));
-    acts.append(button('dt-act' + (e.highlighted ? ' is-highlighted' : ''), e.highlighted ? 'Remove highlight' : 'Highlight', icon('star'), async () => {
-      await this.store.setTag([e], 'highlight', !e.highlighted);
-      this.refresh();
-    }));
-    const del = button('dt-act', 'Delete', icon('x'));
-    confirmClick(del, async () => { await this.store.deleteEntry(e); this.refresh(); });
-    acts.append(del);
-    line.append(text, acts);
+    line.append(text, this.moreMenu(row, this.entryActions(e, { row, stream: !!opts.stream })));
     main.append(line);
 
     if (e.children.length) {
@@ -1111,8 +1490,7 @@ class DaytrailView extends ItemView {
     const text = h('span', 'dt-child-text');
     this.renderRich(text, c.text);
     this.makeEditable(text, e, c);
-    const del = button('dt-act', 'Delete sub jot', icon('x'));
-    confirmClick(del, async () => { await this.store.deleteChild(e, c); this.refresh(); });
+    const del = button('dt-act', 'Delete sub jot', icon('x'), () => this.deleteChildWithUndo(e, c));
     row.append(text, del);
     return row;
   }
@@ -1141,7 +1519,7 @@ class DaytrailView extends ItemView {
       const value = child ? child.text : e.text;
       this.editInline(textEl, value, {
         save: (v) => {
-          if (child) return v ? this.store.editChild(e, child, v) : this.store.deleteChild(e, child);
+          if (child) return v ? this.store.editChild(e, child, v) : this.deleteChildWithUndo(e, child);
           return v ? this.store.setText(e, v) : null;
         },
         cancel: () => { textEl.replaceChildren(); this.renderRich(textEl, value); },
@@ -1301,7 +1679,9 @@ class DaytrailView extends ItemView {
   /* ------------------------------------------------------------- web links */
 
   buildLinks(parent) {
+    const todayKey = dateKey(this.data.today);
     const days = this.data.all
+      .filter((day) => day.key <= todayKey)
       .map((day) => ({
         ...day,
         ago: Math.round((startOfDay(this.data.today) - startOfDay(day.date)) / 86400000),
@@ -1329,10 +1709,12 @@ class DaytrailView extends ItemView {
   buildOverview(parent) {
     const all = this.data.all;
     const today = startOfDay(new Date());
+    const todayKey = dateKey(today);
     const from30 = dateKey(addDays(today, -29));
-    const recent = all.filter((d) => d.key >= from30);
+    const past = all.filter((d) => d.key <= todayKey);
+    const recent = past.filter((d) => d.key >= from30);
     const entries = recent.flatMap((d) => d.entries);
-    const open = all.flatMap((d) => d.entries).filter((e) => e.task === 'open').length;
+    const open = past.flatMap((d) => d.entries).filter((e) => e.task === 'open').length;
     const doneN = entries.filter((e) => e.task === 'done').length;
     const rev = entries.length ? Math.round((entries.filter((e) => e.reviewed).length / entries.length) * 100) : 0;
 
@@ -1422,7 +1804,7 @@ class DaytrailView extends ItemView {
     hits.slice(0, 80).forEach(({ d, e }) => {
       const row = h('button', 'dt-result');
       row.type = 'button';
-      row.append(h('span', 'dt-result-when', `${d.key.slice(5)} · ${e.time}`));
+      row.append(h('span', 'dt-result-when', [d.key.slice(5), e.time].filter(Boolean).join(' · ')));
       const body = h('span', 'dt-result-body');
       const t = h('span', 'dt-result-text');
       this.renderRich(t, e.text);
@@ -1547,10 +1929,10 @@ class DaytrailSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
-      .setName('Look back for open tasks')
-      .setDesc('How many days of daily notes are scanned for unfinished tasks.')
+      .setName('Mark tasks overdue after (days)')
+      .setDesc('Open tasks older than this many days get an overdue badge. Every open task from today or earlier stays in the to-do tray until it is done.')
       .addSlider((s) =>
-        s.setLimits(7, 120, 1).setValue(p.settings.taskDays).setDynamicTooltip().onChange(async (v) => {
+        s.setLimits(1, 120, 1).setValue(p.settings.taskDays).setDynamicTooltip().onChange(async (v) => {
           p.settings.taskDays = v;
           await p.saveSettings();
         })

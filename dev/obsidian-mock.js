@@ -236,5 +236,9 @@
   class Notice { constructor(msg) { OB.hooks.toast(msg); } }
   OB.Notice = Notice;
 
+  OB.Platform = {
+    get isMobile() { return window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 600; },
+  };
+
   window.__OBSIDIAN__ = OB;
 })();
