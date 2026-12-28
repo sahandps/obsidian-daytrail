@@ -9,8 +9,12 @@ Quick timestamped jots, a to-do tray and a daily stream for Obsidian. Everything
 - Click any jot to edit it, add sub jots, or delete it.
 - Highlight important jots and find them in Review.
 - Links tab collects jots and sub jots containing web URLs.
-- To-do tray with Now and Later lists, checked off straight from the tray.
-- Stream of the last days, grouped by day and collapsible.
+- To-do tray with Now, Later and Upcoming lists. Tasks left open for too long are marked overdue.
+- Log a jot or task for tomorrow or any date, with an optional time.
+- Move a task to today, tomorrow or another date from its actions menu.
+- Undo after deleting.
+- Layout adapts to any width, from a phone to a wide desktop pane.
+- Stream of the last days, grouped by day and collapsible, with older days and jump to date.
 - Review tab: tick entries as reviewed (single entry, whole day, or everything in range).
 - Overview tab with counts, an activity chart, top tags and most linked notes.
 - Search across all daily notes, including `#tags` and `[[links]]`.
@@ -22,9 +26,10 @@ Quick timestamped jots, a to-do tray and a daily stream for Obsidian. Everything
 	- a sub jot
 - [ ] 10:15 A task
 - [x] 10:15 A finished task
+- [ ] A task planned for that day, without a time #planned
 ```
 
-The plugin writes three markers itself: `#reviewed` (Review tab), `#later` (Later list in the tray), and `#highlight` (important jots).
+The plugin writes four markers itself: `#reviewed` (Review tab), `#later` (Later list in the tray), `#highlight` (important jots), and `#planned` (an entry for another date with no time).
 
 ## Setup
 

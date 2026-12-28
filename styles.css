@@ -15,6 +15,7 @@
   --dt-ring: #c9c9c6;
   --dt-highlight-bg: rgba(235, 190, 60, .16);
   --dt-highlight: #a8740c;
+  --dt-danger: #d4493f;
   --dt-mono: var(--font-monospace, ui-monospace, 'SF Mono', Menlo, Consolas, monospace);
   --dt-sans: var(--font-interface, -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif);
   padding: 0;
@@ -39,25 +40,36 @@
   --dt-ring: #5a5a5a;
   --dt-highlight-bg: rgba(235, 190, 60, .12);
   --dt-highlight: #e4bd5b;
+  --dt-danger: #e0736a;
 }
 
 .daytrail-view * { box-sizing: border-box; }
 .daytrail-view button { font-family: inherit; }
-.daytrail-view .dt-wrap { max-width: 640px; margin: 0 auto; padding: 30px 26px 90px; }
+/* Width grows with the pane up to ~720px and stays centred. The container query
+   name "daytrail" drives the responsive rules further down. Popups (.dt-suggest,
+   .dt-menu) are never placed inside a containment context that would clip them. */
+.daytrail-view .dt-wrap {
+  container-type: inline-size;
+  container-name: daytrail;
+  width: 100%;
+  max-width: min(720px, 100%);
+  margin: 0 auto;
+  padding: 30px clamp(12px, 4vw, 26px) 90px;
+  overflow-x: clip;
+}
 .daytrail-view .dt-spacer { flex: 1; }
 .daytrail-view .dt-icon { display: inline-flex; width: 1em; height: 1em; flex: none; }
 .daytrail-view .dt-icon svg { width: 100%; height: 100%; }
 
 /* ---------------------------------------------------------------- header */
-.daytrail-view .dt-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-bottom: 14px; border-bottom: 1px solid var(--dt-border-soft); }
-.daytrail-view .dt-head-left { display: flex; align-items: baseline; gap: 12px; min-width: 0; flex-wrap: nowrap; }
-.daytrail-view .dt-title { flex: none; }
-.daytrail-view .dt-title { margin: 0; font-size: 17px; line-height: 1.3; font-weight: 600; letter-spacing: -0.01em; color: var(--dt-text); }
-.daytrail-view .dt-meta { font-family: var(--dt-mono); font-size: 11px; color: var(--dt-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.daytrail-view .dt-head-right { display: flex; align-items: center; gap: 8px; flex: none; }
+.daytrail-view .dt-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding-bottom: 14px; border-bottom: 1px solid var(--dt-border-soft); }
+.daytrail-view .dt-head-left { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; min-width: 0; }
+.daytrail-view .dt-title { flex: none; margin: 0; font-size: 17px; line-height: 1.3; font-weight: 600; letter-spacing: -0.01em; color: var(--dt-text); }
+.daytrail-view .dt-meta { min-width: 0; font-family: var(--dt-mono); font-size: 11px; color: var(--dt-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.daytrail-view .dt-head-right { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: none; }
 
 .daytrail-view .dt-pill {
-  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px;
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; max-width: 100%;
   border: 1px solid var(--dt-border); border-radius: 8px; background: var(--dt-pill);
   color: var(--dt-muted); font-size: 12px; line-height: 1; cursor: pointer; box-shadow: none;
 }
@@ -66,15 +78,15 @@
 .daytrail-view .dt-pill-mono span { font-family: var(--dt-mono); font-size: 11px; }
 .daytrail-view .dt-pill-sm { height: 26px; padding: 0 10px; font-size: 12px; }
 
-.daytrail-view .dt-search { display: flex; align-items: center; gap: 6px; height: 28px; width: 250px; padding: 0 6px 0 10px; border: 1px solid var(--dt-accent); border-radius: 8px; background: var(--dt-pill); color: var(--dt-muted); }
+.daytrail-view .dt-search { display: flex; align-items: center; gap: 6px; flex: 0 1 250px; width: 250px; max-width: 100%; min-width: 0; height: 28px; padding: 0 6px 0 10px; border: 1px solid var(--dt-accent); border-radius: 8px; background: var(--dt-pill); color: var(--dt-muted); }
 .daytrail-view .dt-search .dt-icon { font-size: 13px; }
-.daytrail-view .dt-search .dt-search-input { flex: 1; min-width: 0; height: 100%; border: 0; background: transparent; box-shadow: none; outline: none; padding: 0; font-size: 12px; color: var(--dt-text); }
-.daytrail-view .dt-search-x { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0; border: 0; background: transparent; color: var(--dt-muted); box-shadow: none; cursor: pointer; border-radius: 4px; }
+.daytrail-view .dt-search .dt-search-input { flex: 1; min-width: 0; width: 100%; height: 100%; border: 0; background: transparent; box-shadow: none; outline: none; padding: 0; font-size: 12px; color: var(--dt-text); }
+.daytrail-view .dt-search-x { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 18px; height: 18px; padding: 0; border: 0; background: transparent; color: var(--dt-muted); box-shadow: none; cursor: pointer; border-radius: 4px; }
 .daytrail-view .dt-search-x:hover { color: var(--dt-text); background: var(--dt-card); }
 
 /* ------------------------------------------------------------------ tabs */
-.daytrail-view .dt-seg { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--dt-border); border-radius: 9px; background: var(--dt-card-2); }
-.daytrail-view .dt-seg-btn { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 12px; border: 1px solid transparent; border-radius: 7px; background: transparent; box-shadow: none; color: var(--dt-muted); font-size: 12px; line-height: 1; cursor: pointer; }
+.daytrail-view .dt-seg { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px; max-width: 100%; padding: 2px; border: 1px solid var(--dt-border); border-radius: 9px; background: var(--dt-card-2); }
+.daytrail-view .dt-seg-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 26px; padding: 0 12px; border: 1px solid transparent; border-radius: 7px; background: transparent; box-shadow: none; color: var(--dt-muted); font-size: 12px; line-height: 1; white-space: nowrap; cursor: pointer; }
 .daytrail-view .dt-seg-btn:hover { color: var(--dt-text); background: transparent; }
 .daytrail-view .dt-seg-btn.is-active { background: var(--dt-pill); border-color: var(--dt-border); color: var(--dt-text); }
 .daytrail-view .dt-seg-count { font-family: var(--dt-mono); font-size: 11px; color: var(--dt-faint); }
@@ -85,14 +97,14 @@
 
 /* -------------------------------------------------------------- sections */
 .daytrail-view .dt-sec { margin-top: 26px; }
-.daytrail-view .dt-sec-head { display: flex; align-items: center; gap: 8px; min-height: 24px; margin-bottom: 10px; }
-.daytrail-view .dt-sec-title { font-size: 13px; font-weight: 600; color: var(--dt-text); }
-.daytrail-view .dt-sec-sub { font-size: 12px; color: var(--dt-muted); font-weight: 400; }
-.daytrail-view .dt-sec-count { font-family: var(--dt-mono); font-size: 11px; color: var(--dt-muted); }
+.daytrail-view .dt-sec-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 24px; margin-bottom: 10px; }
+.daytrail-view .dt-sec-title { font-size: 13px; font-weight: 600; color: var(--dt-text); white-space: nowrap; }
+.daytrail-view .dt-sec-sub { font-size: 12px; color: var(--dt-muted); font-weight: 400; white-space: nowrap; }
+.daytrail-view .dt-sec-count { font-family: var(--dt-mono); font-size: 11px; color: var(--dt-muted); white-space: nowrap; }
 .daytrail-view .dt-sec-meta { font-family: var(--dt-mono); font-size: 11px; color: var(--dt-muted); white-space: nowrap; }
-.daytrail-view .dt-hint { display: inline-flex; align-items: center; gap: 3px; font-family: var(--dt-mono); font-size: 11px; color: var(--dt-faint); }
+.daytrail-view .dt-hint { display: inline-flex; align-items: center; gap: 3px; font-family: var(--dt-mono); font-size: 11px; color: var(--dt-faint); white-space: nowrap; }
 .daytrail-view .dt-hint .dt-icon { font-size: 11px; }
-.daytrail-view .dt-rule { flex: 1; height: 1px; background: var(--dt-border-soft); min-width: 12px; }
+.daytrail-view .dt-rule { flex: 1 1 auto; height: 1px; background: var(--dt-border-soft); min-width: 12px; }
 .daytrail-view .dt-sec-toggle { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; box-shadow: none; cursor: pointer; color: var(--dt-text); height: auto; }
 .daytrail-view .dt-caret { display: inline-flex; width: 8px; height: 8px; color: var(--dt-muted); transition: transform .12s; flex: none; }
 .daytrail-view .dt-caret svg { width: 100%; height: 100%; }
@@ -107,33 +119,64 @@
   box-shadow: none; outline: none; padding: 0; margin: 0; font-family: inherit; font-size: 13px; line-height: 1.55; color: var(--dt-text);
 }
 .daytrail-view .dt-composer-input::placeholder { color: var(--dt-faint); }
-.daytrail-view .dt-composer-foot { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.daytrail-view .dt-composer-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.daytrail-view .dt-date-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.daytrail-view .dt-date-row .dt-pill { height: 26px; padding: 0 10px; font-size: 12px; }
+.daytrail-view .dt-date-input, .daytrail-view .dt-time-input {
+  height: 26px; min-width: 0; max-width: 100%; padding: 0 8px; border: 1px solid var(--dt-border); border-radius: 8px;
+  background: var(--dt-pill); box-shadow: none; outline: none; color: var(--dt-text); font-family: var(--dt-mono); font-size: 11px;
+}
+.daytrail-view .dt-date-input { width: 136px; }
+.daytrail-view .dt-time-input { width: 92px; }
+.daytrail-view .dt-date-input:focus, .daytrail-view .dt-time-input:focus { border-color: var(--dt-accent); }
 .daytrail-view .dt-pill-glyph { font-family: var(--dt-mono); font-size: 12px; color: var(--dt-muted); }
 .daytrail-view .dt-pill .dt-chev { font-size: 11px; color: var(--dt-faint); margin-left: -1px; }
 .daytrail-view .dt-pill-ring { width: 11px; height: 11px; border: 1.3px solid var(--dt-ring); border-radius: 50%; display: inline-block; }
 .daytrail-view .dt-pill.is-on { border-color: var(--dt-accent); color: var(--dt-accent); }
 .daytrail-view .dt-pill.is-on .dt-pill-ring { border-color: var(--dt-accent); background: var(--dt-accent); }
 .daytrail-view .dt-pill.is-on .dt-pill-glyph { color: var(--dt-accent); }
-.daytrail-view .dt-clock { display: inline-flex; align-items: center; gap: 6px; font-family: var(--dt-mono); font-size: 11px; color: var(--dt-muted); margin-right: 4px; }
+.daytrail-view .dt-clock { display: inline-flex; align-items: center; gap: 6px; font-family: var(--dt-mono); font-size: 11px; color: var(--dt-muted); margin-right: 4px; white-space: nowrap; }
 .daytrail-view .dt-clock-dot { width: 4px; height: 4px; border-radius: 50%; background: var(--dt-accent); }
 .daytrail-view .dt-log { color: var(--dt-text); }
 .daytrail-view .dt-log .dt-icon { font-size: 12px; color: var(--dt-muted); }
 
 /* ------------------------------------------------------------- to-do tray */
 .daytrail-view .dt-tray { background: var(--dt-card); border-radius: 14px; padding: 6px 4px 8px; }
-.daytrail-view .dt-task { position: relative; display: flex; align-items: center; gap: 12px; padding: 7px 14px; border-radius: 8px; }
+.daytrail-view .dt-task { position: relative; display: flex; align-items: flex-start; gap: 12px; padding: 7px 14px; border-radius: 8px; }
 .daytrail-view .dt-task:hover { background: rgba(0,0,0,.025); }
-.daytrail-view .dt-task .dt-text { flex: 0 1 auto; min-width: 0; }
+.daytrail-view .dt-task-body { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; }
+.daytrail-view .dt-task-body .dt-text { display: block; flex: none; line-height: 20px; word-break: break-word; }
 .daytrail-view .dt-task.is-done .dt-text { text-decoration: line-through; color: var(--dt-muted); }
-.daytrail-view .dt-logged { font-family: var(--dt-mono); font-size: 11px; color: var(--dt-faint); white-space: nowrap; }
+.daytrail-view .dt-task-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-width: 0; }
+.daytrail-view .dt-task-meta:empty { display: none; }
+.daytrail-view .dt-logged { font-family: var(--dt-mono); font-size: 11px; line-height: 16px; color: var(--dt-faint); white-space: nowrap; }
+.daytrail-view .dt-overdue { font-family: var(--dt-mono); font-size: 11px; line-height: 16px; color: var(--dt-danger); white-space: nowrap; }
 .daytrail-view .dt-task .dt-actions { margin-left: auto; }
+.daytrail-view .dt-more-btn { margin-top: -2px; opacity: .6; }
 .daytrail-view .dt-tray-empty { padding: 12px 14px; color: var(--dt-muted); font-size: 12px; }
 .daytrail-view .dt-more { display: inline-flex; align-items: center; gap: 4px; margin: 4px 0 0 14px; padding: 4px 0; border: 0; background: transparent; box-shadow: none; color: var(--dt-muted); font-size: 12px; cursor: pointer; height: auto; }
 .daytrail-view .dt-more:hover { color: var(--dt-text); }
 .daytrail-view .dt-more .dt-icon { font-size: 12px; }
 
+/* Row action menu: absolutely positioned inside the row, above following rows. */
+.daytrail-view .dt-menu {
+  position: absolute; top: 30px; right: 6px; z-index: 30; min-width: 180px; max-width: calc(100% - 12px);
+  padding: 4px; border: 1px solid var(--dt-border); border-radius: 10px; background: var(--background-primary, #fff);
+  box-shadow: 0 10px 30px rgba(0,0,0,.14), 0 2px 6px rgba(0,0,0,.06);
+}
+.daytrail-view .dt-menu-item {
+  display: flex; align-items: center; gap: 8px; width: 100%; height: auto; min-height: 28px; padding: 5px 9px;
+  border: 0; border-radius: 6px; background: transparent; box-shadow: none; color: var(--dt-text);
+  font-size: 12.5px; line-height: 1.3; text-align: left; cursor: pointer; white-space: nowrap;
+}
+.daytrail-view .dt-menu-item:hover { background: var(--background-modifier-hover, #f1f1ef); }
+.daytrail-view .dt-menu-item .dt-icon { font-size: 13px; color: var(--dt-muted); }
+.daytrail-view .dt-menu-item.is-danger, .daytrail-view .dt-menu-item.is-danger .dt-icon { color: var(--dt-danger); }
+.daytrail-view .dt-menu-date { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 9px; font-size: 12.5px; color: var(--dt-muted); }
+.daytrail-view .dt-menu input { height: 26px; max-width: 100%; padding: 0 6px; border: 1px solid var(--dt-border); border-radius: 6px; background: var(--dt-pill); color: var(--dt-text); font-family: var(--dt-mono); font-size: 11px; box-shadow: none; }
+
 .daytrail-view .dt-ring, .daytrail-view .dt-check {
-  display: inline-flex; align-items: center; justify-content: center; flex: none; width: 15px; height: 15px; padding: 0;
+  position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; width: 15px; height: 15px; padding: 0;
   border: 1.3px solid var(--dt-ring); background: transparent; box-shadow: none; color: transparent; cursor: pointer; border-radius: 50%;
 }
 .daytrail-view .dt-ring .dt-icon, .daytrail-view .dt-check .dt-icon { font-size: 10px; }
@@ -147,27 +190,28 @@
 
 /* ---------------------------------------------------------------- stream */
 .daytrail-view .dt-day { margin-top: 8px; }
-.daytrail-view .dt-day-head { display: flex; align-items: center; gap: 10px; min-height: 28px; margin: 8px 0 4px; }
-.daytrail-view .dt-day-toggle { display: inline-flex; align-items: center; gap: 8px; padding: 0; border: 0; background: transparent; box-shadow: none; cursor: pointer; height: auto; color: var(--dt-text); }
+.daytrail-view .dt-day-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 28px; margin: 8px 0 4px; }
+.daytrail-view .dt-day-toggle { display: inline-flex; align-items: center; gap: 8px; padding: 0; border: 0; background: transparent; box-shadow: none; cursor: pointer; height: auto; color: var(--dt-text); min-width: 0; }
 .daytrail-view .dt-day-title { font-size: 13px; font-weight: 600; }
 .daytrail-view .dt-day-wd { font-family: var(--dt-mono); font-size: 11px; color: var(--dt-muted); font-weight: 400; }
 .daytrail-view .dt-day-head .dt-caret { margin-left: 2px; }
 .daytrail-view .dt-day-empty { padding: 6px 0 6px 72px; color: var(--dt-muted); font-size: 12px; }
 .daytrail-view .dt-link-btn { padding: 0; border: 0; background: transparent; box-shadow: none; color: var(--dt-muted); font-size: 11.5px; cursor: pointer; height: auto; }
 .daytrail-view .dt-link-btn:hover { color: var(--dt-accent); }
+.daytrail-view .dt-jump { flex: none; width: 138px; max-width: 100%; }
 
 .daytrail-view .dt-entries { position: relative; display: flex; flex-direction: column; padding: 2px 0 6px; }
 .daytrail-view .dt-entries::before { content: ''; position: absolute; left: 60px; top: 18px; bottom: 18px; width: 1px; background: var(--dt-border); }
 .daytrail-view .dt-entry { position: relative; display: grid; grid-template-columns: 42px 14px minmax(0, 1fr); gap: 0 12px; padding: 7px 0; align-items: start; }
-.daytrail-view .dt-time { font-family: var(--dt-mono); font-size: 11px; line-height: 20px; color: var(--dt-muted); text-align: left; }
+.daytrail-view .dt-time { font-family: var(--dt-mono); font-size: 11px; line-height: 20px; color: var(--dt-muted); text-align: left; white-space: nowrap; }
 .daytrail-view .dt-mark { position: relative; display: flex; justify-content: center; align-items: center; height: 20px; }
 .daytrail-view .dt-dot { width: 6px; height: 6px; border-radius: 50%; background: #c4c4c1; border: 3px solid var(--background-primary, #fff); box-sizing: content-box; position: relative; }
 .theme-dark .daytrail-view .dt-dot { background: #666; }
 .daytrail-view .dt-mark .dt-ring, .daytrail-view .dt-mark .dt-check { background: var(--background-primary, #fff); }
 .daytrail-view .dt-mark .dt-ring.is-on, .daytrail-view .dt-mark .dt-check.is-on { background: var(--dt-accent); }
-.daytrail-view .dt-main { min-width: 0; }
-.daytrail-view .dt-line { display: flex; align-items: flex-start; gap: 8px; min-height: 20px; }
-.daytrail-view .dt-text { flex: 1; min-width: 0; line-height: 20px; word-break: break-word; }
+.daytrail-view .dt-main { position: relative; min-width: 0; }
+.daytrail-view .dt-line { display: flex; align-items: flex-start; gap: 8px; min-height: 20px; min-width: 0; }
+.daytrail-view .dt-text { flex: 1; min-width: 0; line-height: 20px; word-break: break-word; overflow-wrap: anywhere; }
 .daytrail-view .dt-text.is-editable, .daytrail-view .dt-child-text.is-editable { cursor: text; }
 .daytrail-view .dt-entry.is-done .dt-text { text-decoration: line-through; color: var(--dt-muted); }
 .daytrail-view .dt-entry.is-reviewed .dt-text, .daytrail-view .dt-entry.is-reviewed .dt-time { opacity: .5; }
@@ -176,14 +220,14 @@
 
 .daytrail-view .dt-actions { display: inline-flex; gap: 2px; opacity: 0; transition: opacity .1s; flex: none; }
 .daytrail-view .dt-entry:hover .dt-actions, .daytrail-view .dt-task:hover .dt-actions, .daytrail-view .dt-actions:focus-within { opacity: 1; }
-.daytrail-view .dt-act { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 0; background: transparent; box-shadow: none; color: var(--dt-faint); border-radius: 5px; cursor: pointer; font-size: 13px; }
+.daytrail-view .dt-act { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 20px; height: 20px; padding: 0; border: 0; background: transparent; box-shadow: none; color: var(--dt-faint); border-radius: 5px; cursor: pointer; font-size: 13px; }
 .daytrail-view .dt-act:hover { color: var(--dt-text); background: var(--dt-card); }
-.daytrail-view .dt-act.is-armed { color: #d44; background: rgba(220, 60, 60, .1); opacity: 1; }
+.daytrail-view .dt-act.is-armed { color: var(--dt-danger); background: rgba(220, 60, 60, .1); opacity: 1; }
 .daytrail-view .dt-act.is-armed::after { content: 'sure?'; font-size: 10px; margin-left: 3px; }
 .daytrail-view .dt-act.is-armed { width: auto; padding: 0 5px; }
 .daytrail-view .dt-act .dt-icon { font-size: 13px; }
 
-.daytrail-view .dt-link { display: inline-flex; align-items: center; gap: 3px; color: var(--dt-link); text-decoration: none; cursor: pointer; vertical-align: baseline; }
+.daytrail-view .dt-link { display: inline-flex; align-items: center; gap: 3px; color: var(--dt-link); text-decoration: none; cursor: pointer; vertical-align: baseline; max-width: 100%; overflow-wrap: anywhere; }
 .daytrail-view .dt-link .dt-icon { font-size: 12px; }
 .daytrail-view .dt-link:hover span:not(.dt-icon) { text-decoration: underline; }
 .daytrail-view .dt-link.is-unresolved { opacity: .65; }
@@ -193,9 +237,9 @@
 .daytrail-view .dt-link-plain { color: var(--dt-link); cursor: pointer; font-size: 12.5px; }
 
 .daytrail-view .dt-children { margin-top: 6px; padding: 9px 14px; border-radius: 10px; background: var(--dt-card); }
-.daytrail-view .dt-child { position: relative; display: flex; align-items: flex-start; gap: 10px; padding: 2px 0; line-height: 20px; }
+.daytrail-view .dt-child { position: relative; display: flex; align-items: flex-start; gap: 10px; padding: 2px 0; line-height: 20px; min-width: 0; }
 .daytrail-view .dt-bullet { flex: none; width: 4px; height: 4px; margin-top: 8px; border-radius: 50%; background: var(--dt-muted); opacity: .7; }
-.daytrail-view .dt-child-text { flex: 1; min-width: 0; word-break: break-word; }
+.daytrail-view .dt-child-text { flex: 1; min-width: 0; word-break: break-word; overflow-wrap: anywhere; }
 .daytrail-view .dt-child .dt-act { opacity: 0; margin-top: 0; }
 .daytrail-view .dt-child:hover .dt-act { opacity: 1; }
 
@@ -207,37 +251,53 @@
 .daytrail-view .dt-text.is-editing, .daytrail-view .dt-child-text.is-editing { background: rgba(47, 111, 219, .06); border-radius: 5px; box-shadow: 0 0 0 4px rgba(47, 111, 219, .06); }
 
 /* ---------------------------------------------------------------- review */
-.daytrail-view .dt-review-bar { display: flex; align-items: center; gap: 8px; margin: 2px 0 6px; }
+.daytrail-view .dt-review-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 2px 0 6px; }
 .daytrail-view .dt-empty { margin-top: 14px; padding: 26px 16px; border-radius: 14px; background: var(--dt-card); text-align: center; color: var(--dt-muted); }
 .daytrail-view .dt-empty-title { font-size: 13px; font-weight: 600; color: var(--dt-text); }
 .daytrail-view .dt-empty-sub { margin-top: 2px; font-size: 12px; }
 
 /* -------------------------------------------------------------- overview */
-.daytrail-view .dt-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
-.daytrail-view .dt-stat { padding: 14px 16px; border-radius: 12px; background: var(--dt-card); }
+.daytrail-view .dt-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.daytrail-view .dt-stat { min-width: 0; padding: 14px 16px; border-radius: 12px; background: var(--dt-card); }
 .daytrail-view .dt-stat-n { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; }
 .daytrail-view .dt-stat-l { margin-top: 2px; font-size: 11.5px; color: var(--dt-muted); }
 .daytrail-view .dt-stats + .dt-sec-head { margin-top: 24px; }
 .daytrail-view .dt-bars { display: flex; align-items: flex-end; gap: 6px; height: 104px; padding: 12px 14px 8px; border-radius: 12px; background: var(--dt-card); }
-.daytrail-view .dt-bar-col { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; }
+.daytrail-view .dt-bar-col { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; }
 .daytrail-view .dt-bar { width: 100%; max-width: 18px; border-radius: 4px; background: var(--dt-accent); opacity: .85; }
 .daytrail-view .dt-bar-n { font-family: var(--dt-mono); font-size: 10px; color: var(--dt-muted); height: 12px; }
 .daytrail-view .dt-bar-l { font-family: var(--dt-mono); font-size: 10px; color: var(--dt-faint); }
-.daytrail-view .dt-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 18px; }
-.daytrail-view .dt-top-box { padding: 12px 16px; border-radius: 12px; background: var(--dt-card); }
+.daytrail-view .dt-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; margin-top: 18px; }
+.daytrail-view .dt-top-box { min-width: 0; padding: 12px 16px; border-radius: 12px; background: var(--dt-card); }
 .daytrail-view .dt-top-title { font-size: 12px; font-weight: 600; margin-bottom: 6px; }
-.daytrail-view .dt-top-row { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; }
-.daytrail-view .dt-top-n { font-family: var(--dt-mono); font-size: 11px; color: var(--dt-muted); }
+.daytrail-view .dt-top-row { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; min-width: 0; }
+.daytrail-view .dt-top-row > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.daytrail-view .dt-top-n { flex: none; font-family: var(--dt-mono); font-size: 11px; color: var(--dt-muted); }
 .daytrail-view .dt-top-empty { font-size: 12px; color: var(--dt-muted); }
 
 /* ---------------------------------------------------------------- search */
 .daytrail-view .dt-results { display: flex; flex-direction: column; gap: 2px; }
-.daytrail-view .dt-result { display: flex; gap: 14px; align-items: flex-start; width: 100%; padding: 8px 12px; border: 0; border-radius: 8px; background: transparent; box-shadow: none; text-align: left; cursor: pointer; color: var(--dt-text); height: auto; font-size: 13px; }
+.daytrail-view .dt-result { display: flex; gap: 14px; align-items: flex-start; width: 100%; min-width: 0; padding: 8px 12px; border: 0; border-radius: 8px; background: transparent; box-shadow: none; text-align: left; cursor: pointer; color: var(--dt-text); height: auto; font-size: 13px; }
 .daytrail-view .dt-result:hover { background: var(--dt-card); }
 .daytrail-view .dt-result-when { flex: none; width: 96px; white-space: nowrap; font-family: var(--dt-mono); font-size: 11px; line-height: 20px; color: var(--dt-muted); }
-.daytrail-view .dt-result-body { display: flex; flex-direction: column; min-width: 0; line-height: 20px; white-space: normal; }
+.daytrail-view .dt-result-body { display: flex; flex-direction: column; min-width: 0; line-height: 20px; white-space: normal; overflow-wrap: anywhere; }
 .daytrail-view .dt-result-child { color: var(--dt-muted); font-size: 12px; }
 .daytrail-view .dt-result-child::before { content: '• '; }
+
+/* ----------------------------------------------------------- undo toast */
+.daytrail-view .dt-undo {
+  position: sticky; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 20;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  width: fit-content; max-width: 90%; margin: 14px auto 0; padding: 8px 8px 8px 14px;
+  border: 1px solid var(--dt-border); border-radius: 10px; background: var(--background-primary, #fff); color: var(--dt-text);
+  box-shadow: 0 10px 30px rgba(0,0,0,.14), 0 2px 6px rgba(0,0,0,.06); font-size: 12.5px;
+}
+.daytrail-view .dt-undo > span { min-width: 0; overflow-wrap: anywhere; }
+.daytrail-view .dt-undo-btn {
+  flex: none; height: 26px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; box-shadow: none;
+  color: var(--dt-accent); font-size: 12.5px; font-weight: 600; cursor: pointer;
+}
+.daytrail-view .dt-undo-btn:hover { background: var(--dt-card); }
 
 /* ---------------------------------------------- popups (rendered in body) */
 .dt-suggest {
@@ -255,3 +315,88 @@
 .dt-suggest-sub { margin-left: auto; padding-left: 10px; font-size: 11px; color: var(--text-faint, #aaa); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dt-suggest-empty { padding: 8px 9px; color: var(--text-muted, #888); }
 .dt-suggest-foot { padding: 6px 9px 4px; margin-top: 2px; border-top: 1px solid var(--background-modifier-border, #eee); font-size: 10.5px; color: var(--text-faint, #aaa); white-space: pre; }
+
+/* ============================================================ responsive */
+
+/* Narrow panes (sidebar or phone-sized): header, tabs and rows reflow. */
+@container daytrail (max-width: 520px) {
+  .daytrail-view .dt-head-left { flex: 1 1 100%; }
+  .daytrail-view .dt-meta { flex: 1 1 100%; white-space: normal; overflow-wrap: anywhere; }
+  .daytrail-view .dt-head-right { flex: 1 1 100%; justify-content: flex-start; }
+  .daytrail-view .dt-search { flex: 1 1 100%; width: 100%; }
+
+  .daytrail-view .dt-tabs { display: flex; width: 100%; }
+  .daytrail-view .dt-tabs .dt-seg-btn { flex: 1 1 0; min-width: max-content; }
+  .daytrail-view .dt-seg-sm { max-width: 100%; }
+
+  .daytrail-view .dt-sec-head .dt-rule { flex-basis: 24px; }
+  .daytrail-view .dt-composer { padding: 12px 12px 10px; }
+
+  .daytrail-view .dt-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .daytrail-view .dt-two { grid-template-columns: minmax(0, 1fr); }
+  .daytrail-view .dt-result { gap: 10px; }
+  .daytrail-view .dt-result-when { width: auto; white-space: normal; }
+  .daytrail-view .dt-day-empty { padding-left: 56px; }
+  .daytrail-view .dt-task { gap: 10px; padding: 7px 10px; }
+  .daytrail-view .dt-children { padding: 9px 10px; }
+}
+
+/* Very narrow panes (about 280-360px). */
+@container daytrail (max-width: 360px) {
+  .daytrail-view .dt-title { font-size: 16px; }
+  .daytrail-view .dt-sec-sub { display: none; }
+  .daytrail-view .dt-composer-foot .dt-spacer { display: none; }
+  .daytrail-view .dt-composer-foot .dt-log { margin-left: auto; }
+  .daytrail-view .dt-clock { margin-right: 0; }
+  .daytrail-view .dt-date-input { width: 100%; flex: 1 1 130px; }
+  .daytrail-view .dt-time-input { flex: 1 1 92px; width: auto; }
+  .daytrail-view .dt-entry { grid-template-columns: 36px 14px minmax(0, 1fr); gap: 0 10px; }
+  .daytrail-view .dt-entries::before { left: 53px; }
+  .daytrail-view .dt-stat { padding: 12px 12px; }
+  .daytrail-view .dt-bars { gap: 3px; padding: 12px 8px 8px; }
+  .daytrail-view .dt-seg-btn { padding: 0 8px; }
+  .daytrail-view .dt-pill { padding: 0 10px; }
+  .daytrail-view .dt-day-empty { padding-left: 50px; }
+}
+
+/* Touch screens: larger hit areas and 16px form fields (avoids iOS zoom). */
+@media (pointer: coarse) {
+  .daytrail-view button:not(.dt-ring):not(.dt-check) { min-width: 36px; min-height: 36px; }
+  .daytrail-view .dt-seg-btn, .daytrail-view .dt-seg-sm .dt-seg-btn { min-height: 36px; }
+  .daytrail-view .dt-link-btn, .daytrail-view .dt-more, .daytrail-view .dt-sec-toggle, .daytrail-view .dt-day-toggle { min-width: 0; }
+  .daytrail-view .dt-act { width: 36px; height: 36px; }
+  .daytrail-view .dt-act.is-armed { width: auto; min-width: 36px; }
+  .daytrail-view .dt-search-x { width: 36px; height: 36px; }
+  .daytrail-view .dt-undo-btn { min-width: 36px; }
+  .daytrail-view .dt-menu-item { min-height: 36px; }
+  .daytrail-view .dt-more-btn { margin-top: 0; opacity: .75; }
+
+  /* Enlarge the hit area of the small ring and check controls without changing their look. */
+  .daytrail-view .dt-ring::after, .daytrail-view .dt-check::after { content: ''; position: absolute; inset: -11px; border-radius: 50%; }
+  .daytrail-view .dt-check::after { inset: -10px; border-radius: 8px; }
+
+  /* Actions have no hover on touch screens, so keep them visible. */
+  .daytrail-view .dt-actions, .daytrail-view .dt-child .dt-act { opacity: 1; }
+
+  .daytrail-view input, .daytrail-view textarea,
+  .daytrail-view .dt-composer-input, .daytrail-view .dt-edit, .daytrail-view .dt-search-input,
+  .daytrail-view .dt-date-input, .daytrail-view .dt-time-input, .daytrail-view .dt-menu input {
+    font-size: 16px;
+  }
+}
+
+/* Mouse devices: the more button and row actions appear on hover or focus. */
+@media (hover: hover) {
+  .daytrail-view .dt-more-btn { opacity: 0; transition: opacity .1s; }
+  .daytrail-view .dt-task:hover .dt-more-btn,
+  .daytrail-view .dt-task:focus-within .dt-more-btn,
+  .daytrail-view .dt-more-btn:focus-visible,
+  .daytrail-view .dt-more-btn[aria-expanded="true"] { opacity: 1; }
+}
+
+/* hidden controls stay hidden even where a rule sets display */
+.daytrail-view [hidden] { display: none !important; }
+
+.daytrail-view .dt-date-row { display: contents; }
+.daytrail-view .dt-date-input.dt-jump { width: 150px; min-width: 0; flex: 0 1 150px; }
+.daytrail-view .dt-more-btn { color: var(--dt-muted); }
